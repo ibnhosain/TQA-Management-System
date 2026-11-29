@@ -91,17 +91,18 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 1 · Eating and Drinking — Duas: if I forget, after eating",
+     "text": "Duas & Manners — Lesson 1 · Eating and Drinking — Dua: If I forget to say Bismillah",
      "items": [
-      "Dua: If I forget to say Bismillah",
-      "Dua: After eating"
+      "Dua: Before eating and drinking (revise)",
+      "Dua: If I forget to say Bismillah"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — Dua 2 · Thana (first half)",
+     "text": "My Salah Duas — Dua 2 · Thana (the whole dua)",
      "items": [
-      "Learn it in little pieces: first half"
+      "Learn it in little pieces: lines 1–3",
+      "The whole dua"
      ]
     },
     {
@@ -137,18 +138,17 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 1 · Eating and Drinking — Dua for the one who fed me + drinking",
+     "text": "Duas & Manners — Lesson 1 · Eating and Drinking — Dua: After eating + eating and drinking manners",
      "items": [
-      "Dua: Thanking the one who fed me",
+      "Dua: After eating",
       "I do this when I eat (the rest)",
       "I do this when I drink"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — Dua 2 · Thana (second half)",
+     "text": "My Salah Duas — Dua 2 · Thana — revision",
      "items": [
-      "Learn it in little pieces: second half",
       "The whole dua",
       "Missing Word Game",
       "Did you know?"
@@ -187,8 +187,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 1 · Eating and Drinking — Did you know? + My Good Deeds",
+     "text": "Duas & Manners — Lesson 1 · Eating and Drinking — Dua for the one who fed me + Did you know? + My Good Deeds",
      "items": [
+      "Dua: Thanking the one who fed me",
       "Did you know?",
       "My Good Deeds",
       "Lesson 1 review"
@@ -238,10 +239,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 2 · Assalamu Alaikum — Greeting with Peace — Duas: When I meet a Muslim; When someone greets me",
+     "text": "Duas & Manners — Lesson 2 · Assalamu Alaikum — Greeting with Peace — Dua: When I meet a Muslim",
      "items": [
-      "Dua: When I meet a Muslim",
-      "Dua: When someone greets me"
+      "Dua: When I meet a Muslim"
      ]
     },
     {
@@ -288,8 +288,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 2 · Assalamu Alaikum — Greeting with Peace — I do this",
+     "text": "Duas & Manners — Lesson 2 · Assalamu Alaikum — Greeting with Peace — Dua: When someone greets me + I do this",
      "items": [
+      "Dua: When someone greets me",
       "I do this"
      ]
     },
@@ -386,10 +387,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 3 · Sleeping and Waking Up — Duas: Before sleeping; When I wake up",
+     "text": "Duas & Manners — Lesson 3 · Sleeping and Waking Up — Dua: Before sleeping",
      "items": [
-      "Dua: Before sleeping",
-      "Dua: When I wake up"
+      "Dua: Before sleeping"
      ]
     },
     {
@@ -435,8 +435,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 3 · Sleeping and Waking Up — I do this at bedtime; I do this when I wake up",
+     "text": "Duas & Manners — Lesson 3 · Sleeping and Waking Up — Dua: When I wake up + I do this at bedtime and when I wake up",
      "items": [
+      "Dua: When I wake up",
       "I do this at bedtime",
       "I do this when I wake up"
      ]
@@ -533,10 +534,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 4 · Using the Toilet — Duas: Before going in (said outside); When I come out",
+     "text": "Duas & Manners — Lesson 4 · Using the Toilet — Dua: Before going in (said outside)",
      "items": [
-      "Dua: Before going in (said outside)",
-      "Dua: When I come out"
+      "Dua: Before going in (said outside)"
      ]
     },
     {
@@ -583,8 +583,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 4 · Using the Toilet — I do this",
+     "text": "Duas & Manners — Lesson 4 · Using the Toilet — Dua: When I come out + I do this",
      "items": [
+      "Dua: When I come out",
       "I do this"
      ]
     },
@@ -678,10 +679,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Duas: Before wudu; After wudu",
+     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Dua: Before wudu",
      "items": [
-      "Dua: Before wudu",
-      "Dua: After wudu"
+      "Dua: Before wudu"
      ]
     },
     {
@@ -725,10 +725,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Duas: And then; When I sneeze",
+     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Dua: After wudu",
      "items": [
-      "Dua: And then",
-      "Dua: When I sneeze"
+      "Dua: After wudu"
      ]
     },
     {
@@ -774,10 +773,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Duas: When I hear someone sneeze and say Alhamdulillah; The one who sneezed replies",
+     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Dua: After wudu — and then",
      "items": [
-      "Dua: When I hear someone sneeze and say Alhamdulillah",
-      "Dua: The one who sneezed replies"
+      "Dua: And then"
      ]
     },
     {
@@ -821,8 +819,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — I do this",
+     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Dua: When I sneeze + I do this",
      "items": [
+      "Dua: When I sneeze",
       "I do this"
      ]
     },
@@ -867,11 +866,10 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — A True Story: The People Who Loved to Be Clean",
+     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Dua: When I hear someone sneeze + A True Story: The People Who Loved to Be Clean",
      "items": [
-      "A True Story: The People Who Loved to Be Clean",
-      "Did you know?",
-      "My Good Deeds"
+      "Dua: When I hear someone sneeze and say Alhamdulillah",
+      "A True Story: The People Who Loved to Be Clean"
      ]
     },
     {
@@ -917,10 +915,11 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 6 · Getting Dressed — Duas: When I put on clothes; When I take off clothes",
+     "text": "Duas & Manners — Lesson 5 · Clean and Pure — Wudu and Sneezing — Dua: The one who sneezed replies + Did you know? + My Good Deeds",
      "items": [
-      "Dua: When I put on clothes",
-      "Dua: When I take off clothes"
+      "Dua: The one who sneezed replies",
+      "Did you know?",
+      "My Good Deeds"
      ]
     },
     {
@@ -963,9 +962,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 6 · Getting Dressed — I do this",
+     "text": "Duas & Manners — Lesson 6 · Getting Dressed — Dua: When I put on clothes",
      "items": [
-      "I do this"
+      "Dua: When I put on clothes"
      ]
     },
     {
@@ -1012,10 +1011,10 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 6 · Getting Dressed — A True Story: The Prophet ﷺ Loved the Right Side",
+     "text": "Duas & Manners — Lesson 6 · Getting Dressed — Dua: When I take off clothes + I do this",
      "items": [
-      "A True Story: The Prophet ﷺ Loved the Right Side",
-      "My Good Deeds"
+      "Dua: When I take off clothes",
+      "I do this"
      ]
     },
     {
@@ -1062,18 +1061,17 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — Duas: When I leave home; When I come home",
+     "text": "Duas & Manners — Lesson 6 · Getting Dressed — A True Story: The Prophet ﷺ Loved the Right Side",
      "items": [
-      "Dua: When I leave home",
-      "Dua: When I come home"
+      "A True Story: The Prophet ﷺ Loved the Right Side",
+      "My Good Deeds"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — After Salah: Astaghfirullah + Allahumma Antas-Salam",
+     "text": "My Salah Duas — After Salah: Astaghfirullah",
      "items": [
-      "Astaghfirullah — 3 times",
-      "Allahumma Antas-Salam — once"
+      "Astaghfirullah — 3 times"
      ]
     },
     {
@@ -1112,19 +1110,16 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — Duas: When I sit in a car, bus or plane; When I get on a boat",
+     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — Dua: When I leave home",
      "items": [
-      "Dua: When I sit in a car, bus or plane",
-      "Dua: When I get on a boat"
+      "Dua: When I leave home"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — After Salah: Tasbih, Tahmid, Takbir",
+     "text": "My Salah Duas — After Salah: Allahumma Antas-Salam",
      "items": [
-      "Tasbih — 33 times",
-      "Tahmid — 33 times",
-      "Takbir — 34 times"
+      "Allahumma Antas-Salam — once"
      ]
     },
     {
@@ -1161,16 +1156,19 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — I do this",
+     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — Dua: When I come home + I do this",
      "items": [
+      "Dua: When I come home",
       "I do this"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — Dua Qunut (lines 1–2)",
+     "text": "My Salah Duas — After Salah: Tasbih, Tahmid, Takbir",
      "items": [
-      "Dua Qunut — lines 1–2"
+      "Tasbih — 33 times",
+      "Tahmid — 33 times",
+      "Takbir — 34 times"
      ]
     },
     {
@@ -1208,18 +1206,17 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — A True Story: The Ark of Prophet Nuh",
+     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — Dua: When I sit in a car, bus or plane + A True Story: The Ark of Prophet Nuh",
      "items": [
-      "A True Story: The Ark of Prophet Nuh",
-      "Did you know?",
-      "My Good Deeds"
+      "Dua: When I sit in a car, bus or plane",
+      "A True Story: The Ark of Prophet Nuh"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — Dua Qunut (lines 3–4)",
+     "text": "My Salah Duas — Dua Qunut (lines 1–2)",
      "items": [
-      "Dua Qunut — lines 3–4"
+      "Dua Qunut — lines 1–2"
      ]
     },
     {
@@ -1257,17 +1254,18 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 8 · My Mother and Father — Duas: Dua for my parents; Forgive me and my parents",
+     "text": "Duas & Manners — Lesson 7 · Going Out, Coming Home and Travelling — Dua: When I get on a boat + Did you know? + My Good Deeds",
      "items": [
-      "Dua: Dua for my parents",
-      "Dua: Forgive me and my parents"
+      "Dua: When I get on a boat",
+      "Did you know?",
+      "My Good Deeds"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — Dua Qunut (lines 5–6)",
+     "text": "My Salah Duas — Dua Qunut (lines 3–4)",
      "items": [
-      "Dua Qunut — lines 5–6"
+      "Dua Qunut — lines 3–4"
      ]
     },
     {
@@ -1305,17 +1303,17 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 8 · My Mother and Father — I do this",
+     "text": "Duas & Manners — Lesson 8 · My Mother and Father — Dua for my parents + I do this",
      "items": [
+      "Dua: Dua for my parents",
       "I do this"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — Dua Qunut (the whole dua)",
+     "text": "My Salah Duas — Dua Qunut (lines 5–6)",
      "items": [
-      "The whole dua",
-      "Missing Word Game"
+      "Dua Qunut — lines 5–6"
      ]
     },
     {
@@ -1352,19 +1350,19 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 8 · My Mother and Father — A True Story: “Your Mother, Your Mother, Your Mother”",
+     "text": "Duas & Manners — Lesson 8 · My Mother and Father — Dua: Forgive me and my parents + A True Story: “Your Mother, Your Mother, Your Mother”",
      "items": [
+      "Dua: Forgive me and my parents",
       "A True Story: “Your Mother, Your Mother, Your Mother”",
       "Did you know?"
      ]
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — My Salah Map + My Dua Chart",
+     "text": "My Salah Duas — Dua Qunut (the whole dua)",
      "items": [
-      "My Salah Map: all the duas in order",
-      "My Dua Chart",
-      "My Certificate"
+      "The whole dua",
+      "Missing Word Game"
      ]
     },
     {
@@ -1408,9 +1406,11 @@
     },
     {
      "book": "My Salah Duas",
-     "text": "My Salah Duas — Revision: say the salah duas in order",
+     "text": "My Salah Duas — My Salah Map + My Dua Chart",
      "items": [
-      "Revision of the whole book"
+      "My Salah Map: all the duas in order",
+      "My Dua Chart",
+      "My Certificate"
      ]
     },
     {
@@ -1447,10 +1447,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 9 · Allah Loves Me — Thank You, Allah! — Duas: I am happy with Allah, Islam and the Prophet ﷺ; Help me to remember and thank You",
+     "text": "Duas & Manners — Lesson 9 · Allah Loves Me — Thank You, Allah! — Dua: I am happy with Allah, Islam and the Prophet ﷺ",
      "items": [
-      "Dua: I am happy with Allah, Islam and the Prophet ﷺ",
-      "Dua: Help me to remember and thank You"
+      "Dua: I am happy with Allah, Islam and the Prophet ﷺ"
      ]
     },
     {
@@ -1495,8 +1494,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 9 · Allah Loves Me — Thank You, Allah! — I do this",
+     "text": "Duas & Manners — Lesson 9 · Allah Loves Me — Thank You, Allah! — Dua: Help me to remember and thank You + I do this",
      "items": [
+      "Dua: Help me to remember and thank You",
       "I do this"
      ]
     },
@@ -1630,10 +1630,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 10 · In the Masjid — Duas: When I go into the masjid; When I come out of the masjid",
+     "text": "Duas & Manners — Lesson 10 · In the Masjid — Dua: When I go into the masjid",
      "items": [
-      "Dua: When I go into the masjid",
-      "Dua: When I come out of the masjid"
+      "Dua: When I go into the masjid"
      ]
     },
     {
@@ -1674,8 +1673,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 10 · In the Masjid — I do this",
+     "text": "Duas & Manners — Lesson 10 · In the Masjid — Dua: When I come out of the masjid + I do this",
      "items": [
+      "Dua: When I come out of the masjid",
       "I do this"
      ]
     },
@@ -2016,10 +2016,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 13 · Friends, Guests and Gifts — Duas: When someone gives me a gift or helps me; For a good family and good company",
+     "text": "Duas & Manners — Lesson 13 · Friends, Guests and Gifts — Dua: When someone gives me a gift or helps me",
      "items": [
-      "Dua: When someone gives me a gift or helps me",
-      "Dua: For a good family and good company"
+      "Dua: When someone gives me a gift or helps me"
      ]
     },
     {
@@ -2058,8 +2057,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 13 · Friends, Guests and Gifts — With my friends I do this; With guests I do this",
+     "text": "Duas & Manners — Lesson 13 · Friends, Guests and Gifts — Dua: For a good family and good company + With my friends; With guests",
      "items": [
+      "Dua: For a good family and good company",
       "With my friends I do this",
       "With guests I do this"
      ]
@@ -2262,10 +2262,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 14 · Kind to Everyone — the Sick, the Needy and Animals — Duas: To cheer them up; To ask Allah to heal them",
+     "text": "Duas & Manners — Lesson 14 · Kind to Everyone — the Sick, the Needy and Animals — Dua: To cheer them up",
      "items": [
-      "Dua: To cheer them up",
-      "Dua: To ask Allah to heal them"
+      "Dua: To cheer them up"
      ]
     },
     {
@@ -2304,8 +2303,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 14 · Kind to Everyone — the Sick, the Needy and Animals — I do this",
+     "text": "Duas & Manners — Lesson 14 · Kind to Everyone — the Sick, the Needy and Animals — Dua: To ask Allah to heal them + I do this",
      "items": [
+      "Dua: To ask Allah to heal them",
       "I do this"
      ]
     },
@@ -2385,9 +2385,11 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 14 · Kind to Everyone — the Sick, the Needy and Animals — A True Story: A Drink of Water for a Thirsty Dog",
+     "text": "Duas & Manners — Lesson 14 · Kind to Everyone — the Sick, the Needy and Animals — A True Story: A Drink of Water for a Thirsty Dog + The Branch on the Road",
      "items": [
-      "A True Story: A Drink of Water for a Thirsty Dog"
+      "A True Story: A Drink of Water for a Thirsty Dog",
+      "A True Story: The Branch on the Road",
+      "My Good Deeds"
      ]
     },
     {
@@ -2425,10 +2427,10 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 14 · Kind to Everyone — the Sick, the Needy and Animals — A True Story: The Branch on the Road",
+     "text": "Duas & Manners — Lesson 15 · Good Habits — Right Side, No Wasting, Patience — Dua: When something happens that I don't like + Starting with the right",
      "items": [
-      "A True Story: The Branch on the Road",
-      "My Good Deeds"
+      "Dua: When something happens that I don't like",
+      "Starting with the right"
      ]
     },
     {
@@ -2466,10 +2468,10 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 15 · Good Habits — Right Side, No Wasting, Patience — Duas: When something happens that I don't like; To be strong and not lazy",
+     "text": "Duas & Manners — Lesson 15 · Good Habits — Right Side, No Wasting, Patience — Dua: To be strong and not lazy + No wasting",
      "items": [
-      "Dua: When something happens that I don't like",
-      "Dua: To be strong and not lazy"
+      "Dua: To be strong and not lazy",
+      "No wasting"
      ]
     },
     {
@@ -2507,49 +2509,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 15 · Good Habits — Right Side, No Wasting, Patience — Starting with the right; No wasting",
+     "text": "Duas & Manners — Lesson 15 · Good Habits — Right Side, No Wasting, Patience — Eat and drink, but do not waste + Being humble and patient",
      "items": [
-      "Starting with the right",
-      "No wasting"
-     ]
-    },
-    {
-     "book": "My Salah Duas",
-     "text": "My Salah Duas — Revision: say the salah duas in order",
-     "items": [
-      "Revision of the whole book"
-     ]
-    },
-    {
-     "book": "Arabic Writing",
-     "text": "Arabic Writing — Revision: write 5 letters from memory",
-     "items": [
-      "Revision of the whole book"
-     ]
-    }
-   ]
-  },
-  {
-   "no": 56,
-   "topics": [
-    {
-     "book": "Easy Noorani Qaida",
-     "text": "Easy Noorani Qaida — Revision: read a page you found hard",
-     "items": [
-      "Revision of the whole book"
-     ]
-    },
-    {
-     "book": "My First Surahs",
-     "text": "My First Surahs — Revision: recite 2 surahs from the chart",
-     "items": [
-      "Revision of the whole book"
-     ]
-    },
-    {
-     "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 15 · Good Habits — Right Side, No Wasting, Patience — Being humble and patient",
-     "items": [
+      "Ayah: Eat and drink, but do not waste",
       "Being humble and patient"
      ]
     },
@@ -2570,7 +2532,7 @@
    ]
   },
   {
-   "no": 57,
+   "no": 56,
    "topics": [
     {
      "book": "Easy Noorani Qaida",
@@ -2612,6 +2574,47 @@
    ]
   },
   {
+   "no": 57,
+   "topics": [
+    {
+     "book": "Easy Noorani Qaida",
+     "text": "Easy Noorani Qaida — Revision: read a page you found hard",
+     "items": [
+      "Revision of the whole book"
+     ]
+    },
+    {
+     "book": "My First Surahs",
+     "text": "My First Surahs — Revision: recite 2 surahs from the chart",
+     "items": [
+      "Revision of the whole book"
+     ]
+    },
+    {
+     "book": "Duas & Manners",
+     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Little Words + Dua: When it rains",
+     "items": [
+      "Little Words for every moment",
+      "Dua: When it rains"
+     ]
+    },
+    {
+     "book": "My Salah Duas",
+     "text": "My Salah Duas — Revision: say the salah duas in order",
+     "items": [
+      "Revision of the whole book"
+     ]
+    },
+    {
+     "book": "Arabic Writing",
+     "text": "Arabic Writing — Revision: write 5 letters from memory",
+     "items": [
+      "Revision of the whole book"
+     ]
+    }
+   ]
+  },
+  {
    "no": 58,
    "topics": [
     {
@@ -2630,9 +2633,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Duas: When it rains; When I hear sad news",
+     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Dua: When I hear sad news",
      "items": [
-      "Dua: When it rains",
+      "Revise: Little Words",
       "Dua: When I hear sad news"
      ]
     },
@@ -2671,10 +2674,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Duas: When I am afraid; When I am in trouble",
+     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Dua: When I am afraid",
      "items": [
-      "Dua: When I am afraid",
-      "Dua: When I am in trouble"
+      "Dua: When I am afraid"
      ]
     },
     {
@@ -2712,10 +2714,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Duas: Asking for forgiveness and mercy; Keep my heart firm",
+     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Dua: When I am in trouble",
      "items": [
-      "Dua: Asking for forgiveness and mercy",
-      "Dua: Keep my heart firm"
+      "Dua: When I am in trouble"
      ]
     },
     {
@@ -2753,9 +2754,11 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Dua: Two light words, heavy on the scale",
+     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Dua: Asking for forgiveness and mercy + A True Story: Prophet Yunus Inside the Whale",
      "items": [
-      "Dua: Two light words, heavy on the scale"
+      "Dua: Asking for forgiveness and mercy",
+      "A True Story: Prophet Yunus Inside the Whale",
+      "Did you know?"
      ]
     },
     {
@@ -2793,10 +2796,10 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — A True Story: Prophet Yunus Inside the Whale",
+     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Dua: Keep my heart firm + A True Story: Prophet Ibrahim and the Fire",
      "items": [
-      "A True Story: Prophet Yunus Inside the Whale",
-      "Did you know?"
+      "Dua: Keep my heart firm",
+      "A True Story: Prophet Ibrahim and the Fire"
      ]
     },
     {
@@ -2834,9 +2837,9 @@
     },
     {
      "book": "Duas & Manners",
-     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — A True Story: Prophet Ibrahim and the Fire",
+     "text": "Duas & Manners — Lesson 16 · Little Words for Every Moment — Dua: Two light words, heavy on the scale + My Good Deeds",
      "items": [
-      "A True Story: Prophet Ibrahim and the Fire",
+      "Dua: Two light words, heavy on the scale",
       "My Good Deeds"
      ]
     },
