@@ -35,9 +35,20 @@ const CSS = `
 @keyframes dk-t-split{from{clip-path:inset(0 50% 0 50%)}to{clip-path:inset(0 0 0 0)}}
 @keyframes dk-t-wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 .dk-stage *{box-sizing:border-box}
+.dk-bar{overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.dk-bar::-webkit-scrollbar{display:none}
+.dk-bar>*{flex-shrink:0;white-space:nowrap}
+.dk-bar>b{flex-shrink:1;min-width:0}
 `;
 const DUR = { fade: 500, pop: 600, zoom: 500, fly: 650, bounce: 900, spin: 700, wipe: 600, wheel: 700, float: 800, appear: 1 };
-const FONT_FALLBACK = { "Traditional Arabic": "'Traditional Arabic','Amiri','Noto Naskh Arabic',serif", Cambria: "Cambria,'Caladea',Georgia,serif",
+/* ⚠️ স্লাইডের আরবি (PowerPoint-এ Traditional Arabic) ব্রাউজারে Noto Naskh Arabic দিয়ে আঁকা হয়।
+   Windows ল্যাপটপে Traditional Arabic থাকে, কিন্তু ব্রাউজারে বড় মাপে তার হরকত (যবর, সুকুন, খাড়া যবর ٰ, নিচের ٖ)
+   জায়গা থেকে সরে যায় — ঘরের বাইরে, অন্য লাইনে পড়ে লেখা এলোমেলো দেখাত। Amiri-তে (Google Fonts) হরকত আরও উপরে
+   উঠে যায়। Noto Naskh-এ হরকত সব যন্ত্রে ঠিক জায়গায় বসে — প্লেয়ার নিজেই লোড করে।
+   Noto Naskh একই মাপে Traditional Arabic-এর চেয়ে বেশ চওড়া ও বড়, তাই AR_K দিয়ে ছোট করা — স্লাইডের ঘরে আগের মতোই ধরে। */
+const AR_FACE = "'Noto Naskh Arabic','Traditional Arabic','Amiri',serif";
+const AR_K = 0.72;
+const FONT_FALLBACK = { "Traditional Arabic": AR_FACE, Cambria: "Cambria,'Caladea',Georgia,serif",
   Calibri: "Calibri,'Carlito','Segoe UI',Arial,sans-serif", Arial: "Arial,Helvetica,sans-serif" };
 const fam = (f) => (f ? FONT_FALLBACK[f] || `'${f}',Calibri,Arial,sans-serif` : "Calibri,'Carlito','Segoe UI',Arial,sans-serif");
 
@@ -54,8 +65,10 @@ function transitionCss(t) {
   return `dk-t-${k} 600ms ease both`;
 }
 
-function Text({ tx, s }) {
+/* tz = ব্যবহারকারীর বেছে নেওয়া লেখার মাপ (১ = স্লাইডের নিজের মাপ) — কেবল লেখা বড়-ছোট হয়, ঘর/ছবি নয় */
+function Text({ tx, s, tz = 1 }) {
   if (!tx) return null;
+  const f = s * 12700 * tz;
   const v = { t: "flex-start", ctr: "center", b: "flex-end" }[tx.anchor] || "flex-start";
   return (
     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: v,
@@ -66,14 +79,21 @@ function Text({ tx, s }) {
         const align2 = p.algn === "l" && rtl ? "left" : align;
         const empty = !p.runs.some((r) => r.t);
         return (
-          <div key={i} dir={rtl ? "rtl" : "ltr"} style={{ textAlign: p.algn === "ctr" ? "center" : align2, marginTop: p.bef * s * 12700, marginBottom: p.aft * s * 12700,
-            paddingLeft: p.marL * s, lineHeight: 1.15, whiteSpace: tx.wrap ? "pre-wrap" : "pre", wordBreak: "normal", minHeight: empty ? p.endSz * s * 12700 * 1.15 : undefined }}>
+          <div key={i} dir={rtl ? "rtl" : "ltr"} style={{ textAlign: p.algn === "ctr" ? "center" : align2, marginTop: p.bef * f, marginBottom: p.aft * f,
+            paddingLeft: p.marL * s, lineHeight: 1.15, whiteSpace: tx.wrap || tz > 1 ? "pre-wrap" : "pre", wordBreak: "normal", minHeight: empty ? p.endSz * f * 1.15 : undefined }}>
             {p.bullet ? <span>{p.bullet} </span> : null}
-            {p.runs.map((r, k) => r.br ? <br key={k} /> : (
-              <span key={k} style={{ fontSize: r.sz * s * 12700, fontWeight: r.b ? 700 : 400, fontStyle: r.i ? "italic" : "normal",
-                textDecoration: r.u ? "underline" : "none", color: r.col || "#000",
-                fontFamily: fam(/[؀-ۿ]/.test(r.t) ? r.cs || r.font : r.font) }}>{r.t}</span>
-            ))}
+            {p.runs.map((r, k) => {
+              if (r.br) return <br key={k} />;
+              const ar = /[؀-ۿ]/.test(r.t || "");
+              const face = ar ? r.cs || r.font : r.font;
+              // আরবি লেখা Noto Naskh-এ (উপরের নোট) — Traditional Arabic-এর মাপে মেলাতে ছোট করা
+              const arK = ar && (!face || face === "Traditional Arabic" || /^\+/.test(face)) ? AR_K : 1;
+              return (
+                <span key={k} style={{ fontSize: r.sz * f * arK, fontWeight: r.b ? 700 : 400, fontStyle: r.i ? "italic" : "normal",
+                  textDecoration: r.u ? "underline" : "none", color: r.col || "#000",
+                  fontFamily: ar && arK !== 1 ? AR_FACE : fam(face) }}>{r.t}</span>
+              );
+            })}
           </div>
         );
       })}
@@ -90,7 +110,7 @@ function star(n, inner = 0.38) {
   return pts.join(" ");
 }
 
-function Item({ it, s, anim, hidden }) {
+function Item({ it, s, anim, hidden, tz }) {
   const box = { position: "absolute", left: it.x * s, top: it.y * s, width: it.w * s, height: it.h * s,
     transform: `${it.rot ? `rotate(${it.rot}deg)` : ""}${it.flipH ? " scaleX(-1)" : ""}${it.flipV ? " scaleY(-1)" : ""}` || undefined,
     visibility: hidden ? "hidden" : "visible", animation: anim || undefined };
@@ -111,7 +131,7 @@ function Item({ it, s, anim, hidden }) {
           <tr key={i} style={{ height: r.h * s }}>{r.cells.filter((c) => !c.hm).map((c, k) => (
             <td key={k} colSpan={c.span} style={{ position: "relative", background: c.fill || "transparent", verticalAlign: { t: "top", ctr: "middle", b: "bottom" }[c.anchor] || "top",
               border: c.border ? `${Math.max(1, c.border.w * s)}px solid ${c.border.c}` : "1px solid #d7e7dc", padding: 0 }}>
-              <div style={{ position: "relative", minHeight: r.h * s }}><Text tx={{ ...c.text, pad: c.pad, anchor: c.anchor }} s={s} /></div>
+              <div style={{ position: "relative", minHeight: r.h * s }}><Text tx={{ ...c.text, pad: c.pad, anchor: c.anchor }} s={s} tz={tz} /></div>
             </td>))}</tr>))}</tbody>
       </table>
     );
@@ -129,7 +149,7 @@ function Item({ it, s, anim, hidden }) {
     const radius = g === "ellipse" ? "50%" : g === "roundRect" ? Math.min(it.w, it.h) * s * (it.adj / 100000) : 0;
     shapeEl = <div style={{ position: "absolute", inset: 0, background: it.fill || "transparent", border, borderRadius: radius }} />;
   }
-  return <div style={box}>{shapeEl}<Text tx={it.text} s={s} /></div>;
+  return <div style={box}>{shapeEl}<Text tx={it.text} s={s} tz={tz} /></div>;
 }
 
 function rangeOf(deck, part) {
@@ -145,13 +165,13 @@ function rangeOf(deck, part) {
 }
 
 /* একটি স্লাইড, `scale` মাপে — প্লেয়ারের পর্দা আর ভাসমান পর্দা দুটোই এটাই আঁকে */
-function Stage({ deck, slide, state, scale, shadow = true }) {
+function Stage({ deck, slide, state, scale, shadow = true, tz = 1 }) {
   return (
     <div className="dk-stage" style={{ position: "relative", flexShrink: 0, width: deck.W * scale, height: deck.H * scale, background: slide.bg, overflow: "hidden",
       boxShadow: shadow ? "0 8px 40px rgba(0,0,0,.5)" : "none", animation: transitionCss(slide.transition) }}>
       {slide.items.map((it, i) => {
         const sst = !it.under ? state[it.id] : null;
-        return <Item key={i} it={it} s={scale} anim={sst?.anim} hidden={sst?.hidden} />;
+        return <Item key={i} it={it} s={scale} anim={sst?.anim} hidden={sst?.hidden} tz={tz} />;
       })}
     </div>
   );
@@ -169,13 +189,33 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
   // অ্যাপের "AA" লেখা-বড় পুরো পাতায় CSS zoom বসায় (<html>) — স্লাইডেও লাগত, ফলে স্লাইড স্ক্রিনের চেয়ে বড় হয়ে
   // ডান ও নিচের অংশ কেটে যেত। প্লেয়ারে উল্টো zoom দিয়ে স্লাইড সবসময় স্বাভাবিক মাপে, পুরো স্ক্রিনে ধরে।
   const [unzoom] = useState(() => 1 / (parseFloat(document.documentElement.style.zoom) || 1));
+  /* লেখা বড়-ছোট (A− / A+) — ল্যাপটপ, ফোন, প্রজেক্টর যার যেমন দরকার। এই যন্ত্রে মনে থাকে। */
+  const TZ_KEY = "tqa_deck_text_size";
+  const [tz, setTzRaw] = useState(() => {
+    try {
+      const v = parseFloat(window.localStorage.getItem(TZ_KEY));
+      return v >= 0.6 && v <= 1.6 ? v : 1;
+    } catch (e) {
+      return 1;
+    }
+  });
+  const setTz = (fn) =>
+    setTzRaw((old) => {
+      const v = Math.round(Math.min(1.6, Math.max(0.6, typeof fn === "function" ? fn(old) : fn)) * 10) / 10;
+      try {
+        window.localStorage.setItem(TZ_KEY, String(v));
+      } catch (e) {
+        /* প্রাইভেট মোড — শুধু এবারের জন্য */
+      }
+      return v;
+    });
 
   useEffect(() => {
     let d;
     loadPptx(buffer).then((x) => { d = x; setDeck(x); setN(rangeOf(x, part)[0]); setStep(0); }).catch((e) => setErr(String(e?.message || e)));
     if (!document.getElementById("dk-css")) { const st = document.createElement("style"); st.id = "dk-css"; st.textContent = CSS; document.head.appendChild(st); }
-    if (!document.getElementById("dk-amiri")) { const l = document.createElement("link"); l.id = "dk-amiri"; l.rel = "stylesheet";
-      l.href = "https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap"; document.head.appendChild(l); }
+    if (!document.getElementById("dk-arabic")) { const l = document.createElement("link"); l.id = "dk-arabic"; l.rel = "stylesheet";
+      l.href = "https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;700&family=Amiri:wght@400;700&display=swap"; document.head.appendChild(l); }
     const r = () => setSize({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener("resize", r);
     return () => { window.removeEventListener("resize", r); d && d.dispose(); };
@@ -225,6 +265,8 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
       if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
       else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); prev(); }
       else if (e.key === "Escape" && !inFloat) onClose && onClose();
+      else if (e.key === "+" || e.key === "=") setTz((v) => v + 0.1);
+      else if (e.key === "-" || e.key === "_") setTz((v) => v - 0.1);
     };
     const kf = (e) => k(e, true);
     window.addEventListener("keydown", k);
@@ -264,11 +306,20 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
   const btn = { background: "rgba(255,255,255,.12)", color: "#fff", border: "1px solid rgba(255,255,255,.25)", borderRadius: 999, padding: "6px 14px", cursor: "pointer", font: "inherit", fontSize: 14 };
   return (
     <div ref={wrap} onContextMenu={(e) => e.preventDefault()} style={{ position: "fixed", inset: 0, zoom: unzoom, background: "#0d1f16", zIndex: 2000, display: "flex", flexDirection: "column", userSelect: "none" }}>
-      <div style={{ height: barH, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", color: "#fff" }}>
+      {/* ফোনে বোতাম না ধরলে সারিটা পাশে টেনে সরানো যায় */}
+      <div className="dk-bar" style={{ height: barH, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", color: "#fff" }}>
         <b style={{ flex: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{title}</b>
         {deck && <span style={{ opacity: 0.8, fontSize: 14 }}>{n - from + 1} / {to - from}</span>}
         <button style={btn} onClick={prev}>‹</button>
         <button style={btn} onClick={next}>›</button>
+        <span role="group" aria-label="Text size" style={{ display: "inline-flex", alignItems: "center", border: "1px solid rgba(255,255,255,.25)", borderRadius: 999, overflow: "hidden" }}>
+          <button title="Smaller text  ( − )" aria-label="Smaller text" disabled={tz <= 0.6} onClick={() => setTz((v) => v - 0.1)}
+            style={{ ...btn, border: "none", borderRadius: 0, padding: "6px 11px", opacity: tz <= 0.6 ? 0.4 : 1, fontWeight: 700 }}>A−</button>
+          <button title="Back to the normal size" aria-label="Normal text size" onClick={() => setTz(1)}
+            style={{ ...btn, border: "none", borderRadius: 0, padding: "6px 4px", minWidth: 46, fontSize: 12.5, background: "rgba(255,255,255,.06)" }}>{Math.round(tz * 100)}%</button>
+          <button title="Bigger text  ( + )" aria-label="Bigger text" disabled={tz >= 1.6} onClick={() => setTz((v) => v + 0.1)}
+            style={{ ...btn, border: "none", borderRadius: 0, padding: "6px 11px", opacity: tz >= 1.6 ? 0.4 : 1, fontWeight: 700, fontSize: 16 }}>A+</button>
+        </span>
         <button style={btn} onClick={() => setNotes((v) => !v)}>{notes ? "Hide notes" : "Notes"}</button>
         {floating && (
           <button title="A slide-only window that stays on top — share just this window in Zoom" onClick={openFloat}
@@ -299,13 +350,13 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
         ))}
         {err && <div style={{ color: "#fff", padding: 20 }}>Could not open this file: {err}</div>}
         {!deck && !err && <div style={{ color: "#fff" }}>Opening…</div>}
-        {slide && <Stage key={n} deck={deck} slide={slide} state={state} scale={scale} />}
+        {slide && <Stage key={n} deck={deck} slide={slide} state={state} scale={scale} tz={tz} />}
       </div>
       {/* ভাসমান পর্দা — শুধু স্লাইড, পর্দার মাপে পুরোটা; ক্লিক = পরের, ডান-ক্লিক = আগের */}
       {floatWin && slide && createPortal(
         <div onClick={next} onContextMenu={(e) => { e.preventDefault(); prev(); }}
           style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", background: "#000", cursor: "pointer" }}>
-          <Stage key={n} deck={deck} slide={slide} state={state} shadow={false} scale={Math.min(fsz.w / deck.W, fsz.h / deck.H)} />
+          <Stage key={n} deck={deck} slide={slide} state={state} shadow={false} scale={Math.min(fsz.w / deck.W, fsz.h / deck.H)} tz={tz} />
         </div>,
         floatWin.document.body,
       )}
