@@ -5,12 +5,32 @@
  */
 const BASE = import.meta.env?.VITE_API_URL || "http://localhost:8000/api";
 
-/* Render ফ্রি ব্যাকএন্ড ~১৫ মিনিট নিষ্ক্রিয় থাকলে ঘুমায় → পরের লোড ধীর।
-   অ্যাপ খোলার সাথে সাথেই জাগানো শুরু + খোলা থাকলে প্রতি ১০ মিনিটে জাগিয়ে রাখা।
-   (সম্পূর্ণ সমাধানে বাইরের cron-job.org/UptimeRobot পিংও রাখুন — README দেখুন) */
-const wakeBackend = () => fetch(`${BASE}/ping/`).catch(() => {});
-wakeBackend();
-setInterval(wakeBackend, 10 * 60 * 1000);
+/* অ্যাপ খোলার সাথে সাথে একটি পিং — ডেটাবেস ছোঁয় না।
+   ⚠️ আগে খোলা থাকলে (পেছনে থাকলেও) প্রতি ১০ মিনিটে পিং যেত, Render-এর ফ্রি
+   প্ল্যানকে জাগিয়ে রাখতে। Render এখন টাকার প্ল্যানে (ঘুমায় না), তাই বাদ। */
+fetch(`${BASE}/ping/`).catch(() => {});
+
+/* ── নেটের অবস্থা — লোডিং পর্দার প্রথম লাইন ও ভুলের বার্তার জন্য ── */
+// শেষ কবে কোনো উত্তর (যেকোনো স্ট্যাটাস) এসেছিল — কিছুক্ষণ আগেও এলে দেরিটা
+// সম্ভবত ধীর ইন্টারনেটের
+let lastResponseAt = 0;
+const isOffline = () => {
+  try {
+    return navigator.onLine === false;
+  } catch (e) {
+    return false;
+  }
+};
+// "offline" · "slow" (২ মিনিটের মধ্যে উত্তর এসেছিল) · "normal"
+export const netStatus = () =>
+  isOffline() ? "offline" : Date.now() - lastResponseAt < 2 * 60 * 1000 ? "slow" : "normal";
+const NET_FIX = "দয়া করে চেক করবেন আপনার নেট চালু আছে কিনা — নেট চালু করে আবার চেষ্টা করুন। জাযাকাল্লাহ খাইরান।";
+// উত্তরই না এলে (নেট নেই/টাইমআউট) সব জায়গায় একই বার্তা — e.message-এ বসে,
+// তাই পুরো অ্যাপের (e?.data?.error || e?.message) নিজে থেকেই এটা দেখায়
+export const networkErrorText = () => (isOffline() ? "ইন্টারনেট সংযোগ নেই। " : "সংযোগ হয়নি। ") + NET_FIX;
+// এই লেখাটি কি নেটের ভুলের বার্তা — "আবার চেষ্টা" পর্দায় একা দেখাতে
+export const isNetworkMessage = (m) => typeof m === "string" && m.endsWith(NET_FIX);
+const networkError = (cause) => Object.assign(new Error(networkErrorText()), { network: true, cause });
 
 /* টোকেন localStorage-এ রাখা হয় — পরিচালকের নির্দেশ: "লগআউট করার আগে কিছুই
    যাবে না"। আগে sessionStorage ছিল, ফলে ট্যাব বন্ধ করলে বা অন্য ট্যাবে গেলে
@@ -126,9 +146,11 @@ async function request(path, { method = "GET", body, isForm, timeoutMs } = {}) {
     } catch (e) {
       // নেটওয়ার্ক এরর — শুধু নিরাপদ (idempotent) রিকোয়েস্ট আবার চেষ্টা করি
       // Neon DB কোল্ড-স্টার্টে কখনো ১৫-২০ সেকেন্ডও লাগে — তাই ৩ থেকে ৫ বার বাড়ানো হলো
-      if (isSafeRetry && attempt < 5) { await sleep(1500 * (attempt + 1)); continue; }
-      throw e;
+      // ফোন অফলাইন হলে বারবার চেষ্টা করে লাভ নেই — সাথে সাথে জানাই
+      if (isSafeRetry && attempt < 5 && !isOffline()) { await sleep(1500 * (attempt + 1)); continue; }
+      throw networkError(e);
     }
+    lastResponseAt = Date.now();
     // 502/503/504 = গেটওয়ে/সার্ভার সাময়িক সমস্যা — শুধু নিরাপদ (idempotent) মেথডেই রিট্রাই
     if (isSafeRetry && [502, 503, 504].includes(res.status) && attempt < 5) { await sleep(1500 * (attempt + 1)); continue; }
     break;
@@ -150,9 +172,11 @@ async function request(path, { method = "GET", body, isForm, timeoutMs } = {}) {
         saveTokens((await r.json()).access, refresh);
         res = await doFetch();
       } else logout();
-    } catch {
+    } catch (e) {
       // নেটওয়ার্ক এরর/টাইমআউট — সেশন অক্ষত রেখেই ব্যর্থতা জানাই, লগআউট নয়
-      // (নইলে সাময়িক নেটওয়ার্ক গণ্ডগোলেই ভুলবশত লগআউট হয়ে যেত)
+      // (নইলে সাময়িক নেটওয়ার্ক গণ্ডগোলেই ভুলবশত লগআউট হয়ে যেত)। আগে এখানে
+      // চুপ থেকে "সেশনের মেয়াদ শেষ" দেখাত — আসল কারণ নেট।
+      throw networkError(e);
     }
   }
   if (!res.ok) {
@@ -593,7 +617,7 @@ export async function downloadBackup() {
     if (e?.name === "AbortError" || /aborted/i.test(e?.message || "")) {
       throw new Error("The backup is taking longer than expected — please try again shortly.");
     }
-    throw new Error("Backup download failed — please check your server connection.");
+    throw new Error("Backup download failed — please try again.");
   }
   if (!res.ok) throw new Error("Backup download failed");
   const blob = await res.blob();

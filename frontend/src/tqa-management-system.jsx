@@ -1,7 +1,8 @@
 ﻿import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from "react";
 // ভাসমান পর্দাটি উস্তাদের উইন্ডোর ভেতর থেকেই আঁকা হয় — তাই portal
 import { createPortal } from "react-dom";
-import { api, login, logout, getMe, hasToken, downloadBackup, hasPendingWrites } from "./api";
+import { api, login, logout, getMe, hasToken, downloadBackup, hasPendingWrites, netStatus, networkErrorText, isNetworkMessage } from "./api";
+import { canPoll, onUserBack, pageHidden } from "./activity";
 // ইমোজির বদলে আসল আইকন — বিস্তারিত icons.jsx-এ
 import { Ico, withIcons, NAV_ICON } from "./icons";
 import { ALargeSmall, LogOut, ChevronRight, Play, ChevronUp, ChevronDown } from "lucide-react";
@@ -349,19 +350,31 @@ const notice = (msg) => {
    ⚠️ ক্লাস চলাকালীন প্রেজেন্স-পোলে (LiveClassPanel) এটা ব্যবহার করা যাবে না —
    জুমে থাকার সময় পোর্টালের ট্যাবটাই লুকানো থাকে, ওখানে থামিয়ে দিলে
    "Teacher has joined" কখনোই ধরা পড়ত না। */
+/* নিয়মিত খবর আনা (polling) — পাতা পেছনে থাকলে বা ব্যবহারকারী ১৫ মিনিট
+   পর্দা না ছুঁলে থামে (activity.js), আবার ছুঁলে বা অ্যাপ সামনে এলে সাথে
+   সাথে আনে। ⚠️ ডেটাবেস (Neon) বিল হয় যত ঘণ্টা জাগে তার ওপর — অ্যাপ খোলা
+   রেখে চলে গেলে আগে মিনিটে মিনিটে ডাক গিয়ে ডেটাবেস সারাদিন জাগিয়ে রাখত।
+   নতুন polling লিখলে এটাই ব্যবহার করুন (CLAUDE.md)। */
 const visiblePoll = (fn, ms) => {
-  const tick = () => {
-    if (!document.hidden) fn();
+  let last = 0;
+  const run = () => {
+    if (!canPoll()) return;
+    const now = Date.now();
+    if (now - last < 1000) return; // ফেরার মুহূর্তে দুই শ্রোতা একসাথে ডাকলে একবারই
+    last = now;
+    fn();
   };
-  tick();
-  const iv = setInterval(tick, ms);
+  run();
+  const iv = setInterval(run, ms);
   const onVisible = () => {
-    if (!document.hidden) fn();
+    if (!pageHidden()) run();
   };
   document.addEventListener("visibilitychange", onVisible);
+  const offBack = onUserBack(run);
   return () => {
     clearInterval(iv);
     document.removeEventListener("visibilitychange", onVisible);
+    offBack();
   };
 };
 
@@ -481,7 +494,7 @@ function ReceiptModal({ r, onClose, db, setDb, sender }) {
     } catch (e) {
       notice(
         "Could not send receipt —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
       return;
     }
@@ -1258,7 +1271,119 @@ const Section = ({ title, sub, action, children }) => (
 );
 
 /* ইসলামিক টোনে লোডার — আরবি দুআসহ, মৃদু ভাসমান অ্যানিমেশন */
-const Loader = ({ text = "Please wait…" }) => (
+/* ═══════════════ অপেক্ষার সময় জিকির ═══════════════
+   লোড হতে দেরি হলে যান্ত্রিক কথার ("সার্ভার জাগছে…") বদলে একটু জিকির।
+   প্রতি ২ সেকেন্ডে নিজে থেকে গোনা, প্রতি গোনায় একটি সোনালি দানা একবার
+   জ্বলে। প্রতিবার অপেক্ষায় তালিকার পরের জিকির (প্রথমবার ইস্তিগফার)।
+   ⚠️ কেবল প্রথম লাইনটি স্ক্রিন রিডারে পড়া হয় (role="status") — গোনা
+   aria-hidden, নইলে প্রতি ২ সেকেন্ডে পড়তেই থাকত।
+   পুরনো ফোনের জন্য: শুধু setInterval আর সাধারণ CSS; ফোনে "কম নড়াচড়া"
+   চালু থাকলে (prefers-reduced-motion) দানার অ্যানিমেশন বন্ধ। */
+const DHIKR = [
+  ["أَسْتَغْفِرُ اللَّهَ", "আস্তাগফিরুল্লাহ", "আমি আল্লাহর কাছে ক্ষমা চাই"],
+  ["سُبْحَانَ اللَّهِ", "সুবহানাল্লাহ", "আল্লাহ পবিত্র"],
+  ["الْحَمْدُ لِلَّهِ", "আলহামদুলিল্লাহ", "সব প্রশংসা আল্লাহর"],
+  ["اللَّهُ أَكْبَرُ", "আল্লাহু আকবার", "আল্লাহ সবচেয়ে বড়"],
+  ["لَا إِلَهَ إِلَّا اللَّهُ", "লা ইলাহা ইল্লাল্লাহ", "আল্লাহ ছাড়া কোনো ইলাহ নেই"],
+  ["سُبْحَانَ اللَّهِ وَبِحَمْدِهِ", "সুবহানাল্লাহি ওয়া বিহামদিহি", "আল্লাহ পবিত্র, সব প্রশংসা তাঁরই"],
+];
+let dhikrTurn = -1; // ফোনে মনে রাখা না গেলে (প্রাইভেট মোড) এই খোলার মধ্যেই পালা
+const nextDhikr = () => {
+  try {
+    const prev = parseInt(window.localStorage.getItem("tqa_dhikr_i"), 10);
+    const i = Number.isFinite(prev) ? (prev + 1) % DHIKR.length : 0;
+    window.localStorage.setItem("tqa_dhikr_i", String(i));
+    return DHIKR[i];
+  } catch (e) {
+    dhikrTurn = (dhikrTurn + 1) % DHIKR.length;
+    return DHIKR[dhikrTurn];
+  }
+};
+const bnDigits = (n) => String(n).replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[+d]);
+const WAIT_LINE = {
+  normal: "লোড হচ্ছে, ইনশাআল্লাহ এখনই খুলবে। ততক্ষণ একটু জিকির করি।",
+  slow: "ইন্টারনেট একটু ধীর, ইনশাআল্লাহ এখনই খুলবে। ততক্ষণ একটু জিকির করি।",
+  offline:
+    "ইন্টারনেট সংযোগ নেই। দয়া করে চেক করবেন আপনার নেট চালু আছে কিনা — নেট চালু করে আবার চেষ্টা করুন। জাযাকাল্লাহ খাইরান।",
+};
+const BN_FONT = "'Hind Siliguri', 'Noto Sans Bengali', 'Inter', sans-serif";
+function WaitDhikr({ line = true }) {
+  const [d] = useState(nextDhikr);
+  const [count, setCount] = useState(1);
+  const [net, setNet] = useState(netStatus);
+  useEffect(() => {
+    const upd = () => setNet(netStatus());
+    const iv = setInterval(() => {
+      setCount((c) => c + 1);
+      upd();
+    }, 2000);
+    window.addEventListener("online", upd);
+    window.addEventListener("offline", upd);
+    return () => {
+      clearInterval(iv);
+      window.removeEventListener("online", upd);
+      window.removeEventListener("offline", upd);
+    };
+  }, []);
+  return (
+    <div
+      style={{
+        margin: "16px auto 0",
+        maxWidth: 440,
+        width: "100%",
+        boxSizing: "border-box",
+        background: "#fff",
+        border: `1px solid ${C.line}`,
+        borderRadius: 16,
+        padding: "14px 18px",
+        fontFamily: BN_FONT,
+        boxShadow: "0 2px 10px rgba(16,34,24,.05)",
+      }}
+    >
+      <style>{`
+        .tqa-bead{display:block;width:14px;height:14px;border-radius:50%;background:${C.gold};animation:tqaBead .9s ease-out 1}
+        @keyframes tqaBead{0%{transform:scale(.6);background:${C.goldL};box-shadow:0 0 0 0 rgba(201,150,42,.65)}55%{transform:scale(1.2);box-shadow:0 0 0 9px rgba(201,150,42,0)}100%{transform:scale(1);box-shadow:0 0 0 0 rgba(201,150,42,0)}}
+        @media (prefers-reduced-motion: reduce){.tqa-bead{animation:none}}
+      `}</style>
+      {line && (
+        <div role="status" style={{ fontSize: 14.5, fontWeight: 600, color: net === "offline" ? C.red : C.emerald, lineHeight: 1.6 }}>
+          {WAIT_LINE[net] || WAIT_LINE.normal}
+        </div>
+      )}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 18,
+          flexWrap: "wrap",
+          marginTop: line ? 10 : 0,
+        }}
+      >
+        <div style={{ textAlign: "center", minWidth: 0 }}>
+          <div lang="ar" dir="rtl" style={{ fontFamily: "'Amiri', serif", fontSize: 30, fontWeight: 700, color: C.emeraldD, lineHeight: 1.6 }}>
+            {d[0]}
+          </div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: C.text }}>{d[1]}</div>
+          <div style={{ fontSize: 12.5, color: C.muted }}>{d[2]}</div>
+        </div>
+        <div aria-hidden="true" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 64 }}>
+          <span key={count} className="tqa-bead" />
+          <span style={{ fontSize: 15, fontWeight: 700, color: C.gold, whiteSpace: "nowrap" }}>{bnDigits(count)} বার</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ৪ সেকেন্ডের বেশি লাগলে নিচে জিকিরের ঘর
+const Loader = ({ text = "Please wait…" }) => {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
   <div
     style={{
       display: "grid",
@@ -1288,14 +1413,17 @@ const Loader = ({ text = "Please wait…" }) => (
         direction: "rtl",
         letterSpacing: 1,
       }}
+      hidden={late}
     >
       رَبِّ زِدْنِي عِلْمًا
     </div>
     <div style={{ fontSize: 12.5, color: C.muted, marginTop: 6, lineHeight: 1.6 }}>
-      {CURRENT_LANG === "en"
-        ? "“My Lord, increase me in knowledge”"
-        : "“My Lord, increase me in knowledge”"}
-      <br />
+      {!late && (
+        <>
+          “My Lord, increase me in knowledge”
+          <br />
+        </>
+      )}
       {text}
     </div>
     <div
@@ -1319,8 +1447,48 @@ const Loader = ({ text = "Please wait…" }) => (
         />
       ))}
     </div>
+    {late && <WaitDhikr />}
   </div>
-);
+  );
+};
+
+/* অ্যাপ খোলার পর্দা — দেড় সেকেন্ডের বেশি লাগলে নিচে জিকির */
+function SplashScreen() {
+  const [late, setLate] = useState(false);
+  const [offline, setOffline] = useState(() => netStatus() === "offline");
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), 1500);
+    const upd = () => setOffline(netStatus() === "offline");
+    window.addEventListener("online", upd);
+    window.addEventListener("offline", upd);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("online", upd);
+      window.removeEventListener("offline", upd);
+    };
+  }, []);
+  return (
+    <div
+      style={{
+        minHeight: "calc(100vh / var(--tqa-z, 1))",
+        display: "grid",
+        placeItems: "center",
+        padding: 16,
+        fontFamily: BN_FONT,
+        background: "#f6faf7",
+        color: C.emerald,
+      }}
+    >
+      <div style={{ textAlign: "center", width: "100%", maxWidth: 440 }}>
+        <img src="/brand/logo-green.png" alt="Tarbiyatul Quran Academy" style={{ width: 56, height: 56, borderRadius: 14 }} />
+        <div role="status" style={{ marginTop: 10, fontWeight: 700, fontSize: offline ? 14.5 : 16, lineHeight: 1.6, color: offline ? C.red : C.emerald }}>
+          {offline ? WAIT_LINE.offline : "বিসমিল্লাহ — লোড হচ্ছে…"}
+        </div>
+        {late && <WaitDhikr line={false} />}
+      </div>
+    </div>
+  );
+}
 
 /* ─────────────── helper selectors ─────────────── */
 const userById = (id) => USERS.find((u) => u.id === id) || {};
@@ -1796,15 +1964,15 @@ const loginErrorText = (e, T) => {
       "Too many attempts — temporarily blocked for security. Please wait 1 minute and try again.",
     );
   if (s === 502 || s === 503 || s === 504)
-    // নতুন কোড বসানোর পর সার্ভার চালু হতে কয়েক মিনিট লাগে
+    // নতুন কোড বসানোর পর চালু হতে কয়েক মিনিট লাগে
     return T(
-      "Server is starting up — please try again in 1–2 minutes.",
-      "The server is starting up — please try again in a minute or two.",
+      "The app is updating — please try again in a minute or two.",
+      "The app is updating — please try again in a minute or two.",
     );
   if (s >= 500)
     return T(
-      `Server error (${s}). Please try again later — contact us if it persists.`,
-      `Server error (${s}). Please try again shortly.`,
+      `Something went wrong (${s}). Please try again shortly — contact us if it persists.`,
+      `Something went wrong (${s}). Please try again shortly — contact us if it persists.`,
     );
   if (s === 403)
     return T(
@@ -1815,25 +1983,8 @@ const loginErrorText = (e, T) => {
     // অচেনা কোড — নম্বরটা দেখিয়ে দিই, নইলে খোঁজার কোনো সূত্রই থাকে না
     return `${e?.message || T("Could not sign in", "Could not sign in")} (${s})`;
 
-  // ── উত্তরই আসেনি ──
-  try {
-    if (navigator.onLine === false)
-      return T(
-        "No internet connection — check your connection and try again.",
-        "No internet connection — please check and try again.",
-      );
-  } catch {
-    /* navigator না থাকলে নিচের সাধারণ বার্তাই যথেষ্ট */
-  }
-  if (e?.name === "AbortError" || /abort/i.test(e?.message || ""))
-    return T(
-      "Server not responding — connection is slow or the server is waking up. Please try again.",
-      "The server is not responding in time — slow connection, or the server is waking up. Please try again.",
-    );
-  return T(
-    "Cannot reach the server — check your internet. If it's fine, the server may be temporarily down. Please try again shortly.",
-    "Cannot reach the server — check your internet. If that is fine, the server is temporarily down; please try again shortly.",
-  );
+  // ── উত্তরই আসেনি (নেট নেই বা সময়মতো উত্তর আসেনি) — সব জায়গার মতো একই বার্তা ──
+  return e?.network ? e.message : networkErrorText();
 };
 
 function Login({ onLogin }) {
@@ -2424,10 +2575,23 @@ function LiveClassPanel({ k, user, usingApi, onExit, onFinished }) {
 
   // presence poll — কে এখন মিটিংয়ে আছে (৫ সেকেন্ড পরপর — আগে ১২ সেকেন্ড ছিল,
   // দ্রুত আপডেট হওয়ার জন্য কমানো হলো)
+  // ⚠️ ক্লাসে জয়েন করা অবস্থায় (জুমে থাকায় পাতা পেছনে) থামানো যাবে না —
+  // কে আছেন তা দেখেই হাজিরার মিনিট সেভ হয়, আর ক্লাস চলাকালে ডেটাবেস এমনিতেই
+  // জাগা। জয়েনের আগে বা পরে শুধু খবর আনা — তখন পাতা পেছনে বা ১৫ মিনিট অলস
+  // থাকলে থামে (activity.js)।
   useEffect(() => {
     refreshPresence();
-    const iv = setInterval(refreshPresence, 5000);
-    return () => clearInterval(iv);
+    const iv = setInterval(() => {
+      if (inMeetingRef.current || canPoll()) refreshPresence();
+    }, 5000);
+    const onVisible = () => !pageHidden() && refreshPresence();
+    document.addEventListener("visibilitychange", onVisible);
+    const offBack = onUserBack(refreshPresence);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", onVisible);
+      offBack();
+    };
   }, [k.id]);
 
   const bothIn = user.role === "teacher" ? !!presence?.sa : !!presence?.ta;
@@ -2628,7 +2792,7 @@ function LiveClassPanel({ k, user, usingApi, onExit, onFinished }) {
           );
         } catch (e) {
           notice(
-            "Ending the class didn't reach the server — please try again, " +
+            "Ending the class did not go through — please try again, " +
               "or ask the director to mark the class as completed.",
           );
         }
@@ -3031,7 +3195,7 @@ function ClassesView({
       setApiClasses(null);
       // ব্যর্থ হলে কারণটা জানিয়ে দিই — নইলে শুধু ফাঁকা তালিকা দেখে মনে হতো
       // "কোনো ক্লাস নেই", অথচ আসলে সার্ভার থেকে আনাই যায়নি
-      setLoadError(e?.data?.error || e?.message || "Could not load classes from server");
+      setLoadError(e?.data?.error || e?.message || "Could not load classes");
     } finally {
       // ব্যর্থ হলেও লোডিং শেষ — নইলে "Loading" চিরকাল আটকে থাকত
       setClassesLoading(false);
@@ -3292,7 +3456,7 @@ function ClassesView({
     } catch (e) {
       notice(
         "Could not submit rating —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
       return;
     }
@@ -3306,7 +3470,7 @@ function ClassesView({
       } catch (e) {
         notice(
           "Could not delete class —" +
-            (e?.data?.error || e?.message || "Please check your server connection and try again"),
+            (e?.data?.error || e?.message || "Please try again"),
         );
       }
       return;
@@ -3367,7 +3531,7 @@ function ClassesView({
       } catch (e) {
         notice(
           "Could not save class —" +
-            (e?.data?.error || e?.message || "Please check your server connection and try again"),
+            (e?.data?.error || e?.message || "Please try again"),
         );
       }
       return;
@@ -3984,10 +4148,12 @@ function ClassesView({
           }}
         >
           <span style={{ flex: 1, minWidth: 200 }}>
-            {withIcons(T(
-              `⚠️ ক্লাসের তালিকা আনা যায়নি — ${loadError}। নিচে কিছু না দেখালে সেটা "No classes" নয়।`,
-              `⚠️ Couldn't load your classes — ${loadError}. An empty list below does not mean "no classes".`,
-            ))}
+            {isNetworkMessage(loadError)
+              ? loadError // নেটের সমস্যা — সব জায়গার মতো একই বার্তা
+              : withIcons(T(
+                  `⚠️ ক্লাসের তালিকা আনা যায়নি — ${loadError}। নিচে কিছু না দেখালে সেটা "No classes" নয়।`,
+                  `⚠️ Couldn't load your classes — ${loadError}. An empty list below does not mean "no classes".`,
+                ))}
           </span>
           <Btn
             sm
@@ -5723,13 +5889,16 @@ function LecturePlan({ db, courses, user, refresh }) {
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
-    const refresh = () => document.visibilityState === "visible" && loadRef.current(true);
+    // পাতা পেছনে বা ১৫ মিনিট অলস থাকলে থামে; ছুঁলে সাথে সাথে (activity.js)
+    const refresh = () => canPoll() && loadRef.current(true);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("focus", refresh);
+    const offBack = onUserBack(refresh);
     const t = setInterval(refresh, 60000);
     return () => {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("focus", refresh);
+      offBack();
       clearInterval(t);
     };
   }, []);
@@ -7405,7 +7574,7 @@ function AssignmentsView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not create assignment —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
       return;
     }
@@ -7422,7 +7591,7 @@ function AssignmentsView({ db, setDb, courses, user }) {
       } catch (e) {
         notice(
           "Could not delete assignment —" +
-            (e?.data?.error || e?.message || "Please check your server connection and try again"),
+            (e?.data?.error || e?.message || "Please try again"),
         );
       }
     });
@@ -7437,7 +7606,7 @@ function AssignmentsView({ db, setDb, courses, user }) {
           (e?.data?.error ||
             e?.message ||
             T(
-              "Please check your server connection and try again",
+              "Please try again",
               "check your connection and try again",
             )),
       );
@@ -7453,7 +7622,7 @@ function AssignmentsView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not save marks —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -7880,7 +8049,7 @@ function ExamsView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not create exam —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
       return;
     }
@@ -7895,7 +8064,7 @@ function ExamsView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not save marks —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -7910,7 +8079,7 @@ function ExamsView({ db, setDb, courses, user }) {
           (e?.data?.error ||
             e?.message ||
             T(
-              "Please check your server connection and try again",
+              "Please try again",
               "check your connection and try again",
             )),
       );
@@ -7926,7 +8095,7 @@ function ExamsView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not save marks —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -7938,7 +8107,7 @@ function ExamsView({ db, setDb, courses, user }) {
         await loadData();
         notice("✔ Exam deleted.");
       } catch (e) {
-        notice("Could not delete exam —" + (e?.data?.error || e?.message || "Please check your server connection and try again"));
+        notice("Could not delete exam —" + (e?.data?.error || e?.message || "Please try again"));
       }
     });
   // ── ট্যাব ও সারাংশ
@@ -8477,7 +8646,7 @@ function ProgressView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not record payment —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -8496,7 +8665,7 @@ function ProgressView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not submit fee —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
       return;
     }
@@ -8520,7 +8689,7 @@ function ProgressView({ db, setDb, courses, user }) {
     } catch (e) {
       notice(
         "Could not verify —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -9837,9 +10006,9 @@ function LibraryView({ user }) {
     api
       .libraryBooks()
       .then((d) => setBooks(Array.isArray(d) ? d.map(fromApi) : []))
-      .catch(() => {
+      .catch((e) => {
         setBooks((b) => b || []);
-        setFailed(true);
+        setFailed(e?.network ? e.message : "Could not open the library right now.");
       });
   };
   useEffect(load, []);
@@ -10055,7 +10224,7 @@ function LibraryView({ user }) {
           <div className="iqra-empty"><Ico e="📖" /> Opening the library…</div>
         ) : failed && !visible.length ? (
           <div className="iqra-empty">
-            Could not reach the library right now.{" "}
+            {failed}{" "}
             <button className="iqra-chip" onClick={load}><Ico e="🔄" /> Try again</button>
           </div>
         ) : !shelves.length ? (
@@ -10261,7 +10430,7 @@ function BooksView({ db, user }) {
     } catch (e) {
       notice(
         "Could not add book —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
       return;
     }
@@ -10276,7 +10445,7 @@ function BooksView({ db, user }) {
     } catch (e) {
       notice(
         "Could not delete book —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -10460,7 +10629,7 @@ function NoticesView({ db, setDb, user }) {
     } catch (e) {
       notice(
         (editId ? "Could not edit notice —" : "Could not publish notice —") +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
     setBusy(false);
@@ -10480,7 +10649,7 @@ function NoticesView({ db, setDb, user }) {
     } catch (e) {
       notice(
         "Could not delete notice —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -11546,7 +11715,7 @@ function AdmissionsView({ db, setDb, user, refresh }) {
       // কোনো ভুয়া অ্যাকাউন্ট তৈরি করছে না।
       notice(
         "Could not accept admission —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again") +
+          (e?.data?.error || e?.message || "Please try again") +
           " (the application is still 'pending')",
       );
     } finally {
@@ -11561,7 +11730,7 @@ function AdmissionsView({ db, setDb, user, refresh }) {
     } catch (e) {
       notice(
         "Could not cancel application —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -11573,7 +11742,7 @@ function AdmissionsView({ db, setDb, user, refresh }) {
     } catch (e) {
       notice(
         "Could not send application —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -11804,7 +11973,7 @@ function BackupCard() {
     >
       <div style={{ fontWeight: 800, marginBottom: 4 }}><Ico e="💾" /> Data Backup</div>
       <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 12 }}>
-        Download all data (users, courses, fees, admissions, books, attendance, etc.) as a JSON file. Your data stays with you even if you change servers.
+        Download all data (users, courses, fees, admissions, books, attendance, etc.) as a JSON file. Keep a copy with you — your data stays safe even if the system changes.
       </div>
       <Btn
         kind="soft"
@@ -12030,8 +12199,8 @@ function SchedulerHealthCard() {
       {data && (
         <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4 }}>
           {data.scheduler_running
-            ? "Runs by itself on the server, checking every minute · cron-job.org is a backup · times in Bangladesh time"
-            : "The automatic runner is off on this server (normal on a local computer) — only cron-job.org can trigger these"}
+            ? "Runs by itself, checking every minute · cron-job.org is a backup · times in Bangladesh time"
+            : "The automatic runner is off here (normal on a local computer) — only cron-job.org can trigger these"}
         </div>
       )}
     </div>
@@ -12204,7 +12373,7 @@ function ManageView({ db, setDb, user, refresh }) {
     } catch (err) {
       if (editId) {
         setSaving(false);
-        return notice("Update failed — please check your server connection.");
+        return notice("Update failed — please try again.");
       }
       // ব্যাকএন্ড না থাকলে / আইডি ডুপ্লিকেট — mock এ যোগ
       if (USERS.some((x) => x.user === f.user)) {
@@ -12261,7 +12430,7 @@ function ManageView({ db, setDb, user, refresh }) {
           // ধারণা হতো যে অ্যাক্সেস বাতিল হয়ে গেছে। এখন স্পষ্ট এরর দেখাচ্ছে।
           notice(
             `Could not delete ${u.name} — ` +
-              (e?.data?.error || e?.message || "Please check your server connection and try again"),
+              (e?.data?.error || e?.message || "Please try again"),
           );
         }
       },
@@ -13838,7 +14007,7 @@ function DirectorPaymentsView({ db, setDb, user }) {
     } catch (e) {
       // আগে ব্যর্থ হলেও স্ক্রিনে "ভেরিফাইড" দেখানো হতো, সার্ভারে আসলে হতো না —
       // এখন স্পষ্ট এরর দেখাচ্ছে, স্ক্রিনে ভুয়া স্ট্যাটাস বসাচ্ছে না
-      notice("Could not verify —" + (e?.data?.error || e?.message || "Please check your server connection and try again"));
+      notice("Could not verify —" + (e?.data?.error || e?.message || "Please try again"));
     }
     setVerifying(null);
   };
@@ -14558,7 +14727,7 @@ function RoutineView({ db, setDb, courses, user }) {
         `✔ ${bn(r?.created || 0)} new class(es) created — they appear in the teacher’s and student’s portals after a refresh.`,
       );
     } catch {
-      notice("Class creation failed — please check your server connection.");
+      notice("Class creation failed — please try again.");
     } finally {
       setGenBusy(false);
     }
@@ -14740,7 +14909,7 @@ function RoutineView({ db, setDb, courses, user }) {
       await api.deleteRoutine(id);
       await loadRoutines();
     } catch (e) {
-      notice("Could not delete routine —" + (e?.message || "Please check the server"));
+      notice("Could not delete routine —" + (e?.message || "Please try again"));
     }
   };
   const visible = apiRoutines || [];
@@ -15293,7 +15462,7 @@ function LeaveView({ db, setDb, user }) {
         T(
           "আবেদন জমা দিতে ব্যর্থ — ",
           "Failed to submit application — ",
-        ) + (e?.data?.error || e?.message || T("Please check your server connection and try again", "Check your connection and try again")),
+        ) + (e?.data?.error || e?.message || T("Please try again", "Check your connection and try again")),
       );
       return;
     }
@@ -15308,7 +15477,7 @@ function LeaveView({ db, setDb, user }) {
     } catch (e) {
       notice(
         "Could not send application —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -15320,7 +15489,7 @@ function LeaveView({ db, setDb, user }) {
     } catch (e) {
       notice(
         "Could not save decision —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
   };
@@ -15915,7 +16084,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
         try {
           await api.waiveDue(studentId, monthLabel);
         } catch {
-          return notice("Could not waive — please check your server connection.");
+          return notice("Could not waive — please try again.");
         }
         const strip = (arr) => (arr || []).filter((m) => m !== monthLabel);
         setStudents((prev) =>
@@ -15947,7 +16116,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
     } catch (e) {
       notice(
         "Could not create student ID —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
     setIdBusy(false);
@@ -16102,7 +16271,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
       } catch (e) {
         notice(
           `Could not delete ${s.name} — ` +
-            (e?.data?.error || e?.message || "Please check your server connection and try again"),
+            (e?.data?.error || e?.message || "Please try again"),
         );
       }
     });
@@ -16947,7 +17116,7 @@ function TeacherWiseBoard({ db, setDb, user }) {
     } catch (e) {
       notice(
         "Could not update class —" +
-          (e?.data?.error || e?.message || "Please check your server connection and try again"),
+          (e?.data?.error || e?.message || "Please try again"),
       );
     }
     setSavingK(false);
@@ -17469,7 +17638,7 @@ function WaOutboxView({ user }) {
             <b style={{ fontSize: 14 }}>{apiOn ? "WhatsApp API connected" : "Sending by hand"}</b>
             <div style={{ color: C.muted }}>
               {apiOn
-                ? "The server sends messages by itself. Use the buttons only to retry a failed one."
+                ? "Messages go out by themselves. Use the buttons only to retry a failed one."
                 : "Press the green button — WhatsApp opens with the message ready, and it is marked as sent."}
               {!apiOn && isDir(user) && " To send automatically, add the Meta keys in Render → tqa-backend → Environment."}
             </div>
@@ -17602,7 +17771,7 @@ function CourseManagerView({ db, setDb, refresh }) {
       notice(edit.id ? "✔ Course updated." : "✔ Course created.");
       refresh();
     } catch (e) {
-      notice("Could not save course — " + (e?.data?.error || e?.message || "please check your server connection and try again"));
+      notice("Could not save course — " + (e?.data?.error || e?.message || "please try again"));
     } finally {
       setSaving(false);
     }
@@ -17649,7 +17818,7 @@ function CourseManagerView({ db, setDb, refresh }) {
           notice(`✔ The "${c.name}" course has been deleted.`);
           refresh();
         } catch (e) {
-          notice("Could not delete course — " + (e?.data?.error || e?.message || "please check your server connection and try again"));
+          notice("Could not delete course — " + (e?.data?.error || e?.message || "please try again"));
         }
       },
       { yes: "Yes, delete", no: "No, keep it" },
@@ -18160,7 +18329,7 @@ function SyllabusView({ db, setDb, courses, user }) {
         const why =
           e?.data?.error ||
           e?.data?.detail ||
-          (e?.status ? `Server responded with code ${e.status}` : null) ||
+          (e?.status ? `Error code ${e.status}` : null) ||
           e?.message ||
           "Please try again";
         notice(
@@ -18939,8 +19108,8 @@ function AcademicBooksView({ db, setDb, user, courses }) {
       if (e?.status === 404) {
         notice(
           T(
-            "ফাইলটি সার্ভারে পাওয়া যাচ্ছে না। পরিচালক বইটি আবার আপলোড করুন।",
-            "This file could not be found on the server. Please ask the director to re-upload it.",
+            "ফাইলটি পাওয়া যাচ্ছে না। পরিচালক বইটি আবার আপলোড করুন।",
+            "This file could not be found. Please ask the director to re-upload it.",
           ),
         );
       } else {
@@ -21367,7 +21536,7 @@ function LessonEditor({ id, canEdit, onClose, onChanged, onTeach }) {
       const check = HEAD_FIELDS.filter((k) => k !== "objectives");
       if (!kept(body, got, check)) {
         notice(
-          "⚠️ The server did not save the data — your text has been kept on screen." +
+          "⚠️ The data was not saved — your text has been kept on screen." +
             "Please refresh the page and try again.",
         );
         return;
@@ -21429,7 +21598,7 @@ function LessonEditor({ id, canEdit, onClose, onChanged, onTeach }) {
       const got = await api.editLessonStep(d.id, body);
       if (!kept(body, got, STEP_FIELDS)) {
         notice(
-          "⚠️ The server did not save the text — your text has been kept on screen." +
+          "⚠️ The text was not saved — your text has been kept on screen." +
             "Please refresh the page and try again.",
         );
         return;
@@ -25285,7 +25454,7 @@ function TrialView({ db, setDb, user, courses, refresh }) {
               ) : (
                 <>
                   <b style={{ color: C.gold }}>
-                    The list could not be loaded from the server.
+                    The list could not be loaded.
                   </b>{" "}
                   Nothing has been deleted — it will reappear once the connection
                   returns. The previous four criteria still work in the teacher’s
@@ -27753,6 +27922,8 @@ function UpdateBanner({ lang }) {
     if (Date.now() - lastReload < 10 * 60 * 1000) return;
     let stopped = false;
     const check = async () => {
+      // অ্যাপ পেছনে বা ১৫ মিনিট অলস থাকলে কোনো ডাক নয় — সামনে এলে পরের পালায় দেখা হবে
+      if (!canPoll()) return;
       try {
         const res = await fetch("/index.html", { cache: "no-store" });
         if (!res.ok) return;
@@ -28312,28 +28483,7 @@ export default function App() {
     if (user) return visiblePoll(loadNotifs, 60000);
   }, [user?.id]);
 
-  if (restoring)
-    return (
-      <div
-        style={{
-          minHeight: "calc(100vh / var(--tqa-z, 1))",
-          display: "grid",
-          placeItems: "center",
-          fontFamily: "'Inter', 'Hind Siliguri', sans-serif",
-          background: "#f6faf7",
-          color: "#1a5c3a",
-        }}
-      >
-        <div style={{ textAlign: "center" }}>
-          <img
-            src="/brand/logo-green.png"
-            alt="Tarbiyatul Quran Academy"
-            style={{ width: 56, height: 56, borderRadius: 14 }}
-          />
-          <div style={{ marginTop: 10, fontWeight: 700 }}>Loading…</div>
-        </div>
-      </div>
-    );
+  if (restoring) return <SplashScreen />;
 
   if (!user)
     return (

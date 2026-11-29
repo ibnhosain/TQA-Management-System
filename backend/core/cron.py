@@ -28,8 +28,19 @@ def _authorized(request):
 
 @require_GET
 def cron_reminders(request):
-    """ক্লাস শুরুর আগের WhatsApp রিমাইন্ডার (প্রতি মিনিটে ডাকুন)"""
-    from .scheduler import minute_key, reminders_work
+    """ক্লাস শুরুর আগের WhatsApp রিমাইন্ডার (প্রতি মিনিটে ডাকুন)।
+    ⚠️ কোনো ক্লাসের সময় না হলে ডাটাবেস না ছুঁয়েই ফেরে (status "idle") —
+    আগে প্রতিটি ডাক ডাটাবেসে লক নিত, তাই প্রতি মিনিটের এই ডাক একাই Neon-কে
+    সারাদিন জাগিয়ে রাখত।"""
+    from django.utils import timezone
+    from .scheduler import minute_key, reminders_due, reminders_work
+    if _authorized(request):
+        try:
+            idle = not reminders_due(timezone.localtime())
+        except Exception:
+            idle = False  # তালিকা আনা গেল না — নিচের আসল কাজটিই চেষ্টা করুক
+        if idle:
+            return JsonResponse({"ok": True, "task": "reminders", "status": "idle"})
     return _run_scheduled(request, "reminders", minute_key, reminders_work)
 
 

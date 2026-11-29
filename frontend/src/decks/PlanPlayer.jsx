@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { deckApi, deckPlayApi, fetchBinary, settingsApi } from "../api";
 import DeckPlayer from "./DeckPlayer.jsx";
+import { userIsIdle } from "../activity";
 import CoverPanel from "./CoverPanel.jsx";
 
 export default function PlanPlayer({ course, no, part, topicId, student, forStudent, onClose }) {
@@ -28,7 +29,9 @@ export default function PlanPlayer({ course, no, part, topicId, student, forStud
     if (!play || student) return undefined;
     let live = true;
     deckPlayApi.playStart(course, no, part?.key || "", forStudent).then((r) => { if (live && r?.id) playRef.current = { id: r.id, t0: Date.now() }; }).catch(() => {});
-    const iv = setInterval(tick, 30000);
+    // ১৫ মিনিট কিছু না ছুঁলে মাঝের ডাকগুলো বাদ (ডেটাবেস যেন ঘুমাতে পারে) — মোট
+    // সময় শুরু থেকে গোনা, বন্ধ করার শেষ ডাকে পুরোটাই যায়, তাই কিছু হারায় না
+    const iv = setInterval(() => { if (!userIsIdle()) tick(); }, 30000);
     return () => { live = false; clearInterval(iv); tick(); };
   }, [play]); // eslint-disable-line
   const close = () => { if (document.fullscreenElement) document.exitFullscreen(); onClose(); };

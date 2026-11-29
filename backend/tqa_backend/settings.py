@@ -104,6 +104,11 @@ if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)
     }
+    # Neon ৫ মিনিট অলস থাকলে ঘুমায় আর খোলা সংযোগগুলো কেটে দেয়। আগে
+    # পাহারাদারের প্রতি-মিনিটের কাজে ডাটাবেস কখনো ঘুমাত না, এখন ঘুমায় —
+    # তাই পুরনো সংযোগ আবার ব্যবহারের আগে যাচাই, নইলে ঘুম ভাঙার পরের প্রথম
+    # রিকোয়েস্টটি "connection closed" ত্রুটিতে ব্যর্থ হতো।
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 else:
     DATABASES = {
         'default': {

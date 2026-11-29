@@ -14,8 +14,9 @@ import logging
 import os
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
+from django.core.signals import request_started
 from django.db import connection
 from django.db.models import Q
 from django.utils import timezone
@@ -86,11 +87,14 @@ def run_job(name, key, fn, trigger):
 def daily_work():
     from .tasks import (auto_postpone_missed_classes, cleanup_old_classes,
                         generate_routine_sessions)
-    return {
-        "created": generate_routine_sessions(),
-        "auto_postponed": auto_postpone_missed_classes(),
-        "deleted_old_classes": cleanup_old_classes(),
-    }
+    try:
+        return {
+            "created": generate_routine_sessions(),
+            "auto_postponed": auto_postpone_missed_classes(),
+            "deleted_old_classes": cleanup_old_classes(),
+        }
+    finally:
+        _schedule["dirty"] = True  # নতুন/স্থগিত ক্লাস — রিমাইন্ডারের তালিকা নতুন করে
 
 
 def monthly_work():
@@ -100,7 +104,70 @@ def monthly_work():
 
 def reminders_work():
     from .tasks import queue_class_reminders
-    return {"reminded": queue_class_reminders()}
+    try:
+        return {"reminded": queue_class_reminders()}
+    finally:
+        # পাঠানো ক্লাস তালিকা থেকে সরুক (ডাটাবেস এই মুহূর্তে জাগাই আছে)
+        _schedule["dirty"] = True
+
+
+# ─────────────── ক্লাস রিমাইন্ডার — ডাটাবেস কেবল দরকারে ───────────────
+# ⚠️ Neon-এর বিল হয় ডাটাবেস যত ঘণ্টা জেগে থাকে তার ওপর (৫ মিনিট কোনো
+# query না এলে ঘুমায়)। আগে "reminders" কাজ প্রতি মিনিটে, প্রতিটি worker-এ,
+# ডাটাবেসে লক নিত আর ক্লাস খুঁজত — ফলে ডাটাবেস কখনো ঘুমাতে পারত না,
+# বিল হতো দিনে ২৪ ঘণ্টার।
+# এখন পাঠানো-বাকি ক্লাসগুলোর শুরুর সময় এই প্রসেসের memory-তে থাকে; ঘড়ি
+# দেখে কেবল কোনো ক্লাসের রিমাইন্ডারের জানালা (শুরুর ১০ মিনিট আগে থেকে)
+# খুললে ডাটাবেসে যায়। তালিকা নতুন করে আনা হয়:
+#   (ক) এই প্রসেসে কোনো ওয়েব-রিকোয়েস্ট এলে — তখন ডাটাবেস এমনিতেই জাগা,
+#       আর নতুন/বদলানো/স্থগিত ক্লাস রিকোয়েস্ট দিয়েই আসে;
+#   (খ) রোজের কাজ বা রিমাইন্ডার চলার পর;
+#   (গ) নিরাপত্তার জন্য ১২ ঘণ্টায় একবার।
+# যে worker ক্লাস তৈরির রিকোয়েস্টটি পেয়েছে সে-ই পরের মিনিটে জানে; অন্য
+# worker না জানলেও ক্ষতি নেই — রিমাইন্ডার একজন পাঠালেই যথেষ্ট।
+SCHEDULE_MAX_AGE = timedelta(hours=12)
+SCHEDULE_DAYS = 3  # আজ, কাল, পরশু — ১২ ঘণ্টার পুরনো তালিকাও মধ্যরাত পেরিয়ে চলে
+_schedule = {"starts": None, "loaded_at": None, "dirty": False}
+
+# এই পথগুলো ডাটাবেস ছোঁয় না (বা নিজেই কাজ চালিয়ে তালিকা হালনাগাদ করে) —
+# এলে তালিকা নতুন করে আনার কারণ নেই। নইলে cron-job.org-এর পিং প্রতিবার
+# ডাটাবেস জাগাত।
+_DB_FREE_PATHS = ("/api/ping", "/api/cron/", "/api/push/vapid-public-key")
+
+
+def _note_request(sender, environ=None, **kwargs):
+    path = (environ or {}).get("PATH_INFO", "")
+    if path.startswith("/api/") and not path.startswith(_DB_FREE_PATHS):
+        _schedule["dirty"] = True
+
+
+request_started.connect(_note_request, dispatch_uid="tqa-scheduler-note-request")
+
+
+def _load_schedule(now):
+    from .models import ClassSession
+    _schedule["dirty"] = False  # আগে — আনার মাঝে নতুন রিকোয়েস্ট এলে আবার আনা হবে
+    today = timezone.localtime(now).date()
+    rows = ClassSession.objects.filter(
+        date__in=[today + timedelta(days=i) for i in range(SCHEDULE_DAYS)],
+        status="upcoming", reminder_sent=False,
+    ).values_list("date", "time")
+    # queue_class_reminders-এর মতোই শুরুর সময় (TIME_ZONE = বাংলাদেশ)
+    _schedule["starts"] = sorted(
+        timezone.make_aware(datetime.combine(d, t)) for d, t in rows if d and t
+    )
+    _schedule["loaded_at"] = now
+
+
+def reminders_due(now):
+    """কোনো ক্লাসের রিমাইন্ডারের জানালা এখন খোলা কিনা।
+    ডাটাবেস ছোঁয় কেবল তালিকা নতুন করে আনতে হলে।"""
+    from .tasks import REMINDER_MINUTES
+    s = _schedule
+    if s["starts"] is None or s["dirty"] or now - s["loaded_at"] > SCHEDULE_MAX_AGE:
+        _load_schedule(now)
+    window = timedelta(minutes=REMINDER_MINUTES)
+    return any(now < start <= now + window for start in s["starts"])
 
 
 def daily_key(now_bd):
@@ -190,13 +257,16 @@ def job_status(now=None):
             "last_error": j.last_error if j else "",
             "last_error_at": j.last_error_at if j else None,
         })
-    # রিমাইন্ডার প্রতি মিনিটের — শেষ সফল চেক কয়েক মিনিটের মধ্যে হলেই ঠিক
+    # রিমাইন্ডার — পাহারাদার প্রতি মিনিটে ঘড়ি দেখে, কিন্তু ডাটাবেসে যায়
+    # কেবল কোনো ক্লাসের আগে। তাই "শেষ চেক" ডাটাবেসে নয়, এই worker-এর
+    # memory-তে (_last_check_at); ডাটাবেসের সারি থেকে শুধু ত্রুটি।
     j = rows.get("reminders")
-    age = int((now_bd - j.last_run_at).total_seconds() // 60) if j and j.last_run_at else None
-    if age is not None and age <= REMINDERS_OK_WITHIN_MIN:
-        state = "ok"
-    elif j and j.last_error:
+    last_check = _last_check_at
+    age = int((now_bd - last_check).total_seconds() // 60) if last_check else None
+    if j and j.last_error:
         state = "error"
+    elif age is not None and age <= REMINDERS_OK_WITHIN_MIN:
+        state = "ok"
     else:
         state = "late"
     out.append({
@@ -205,7 +275,8 @@ def job_status(now=None):
         "expected_key": minute_key(now_bd),
         "overdue_minutes": 0 if state == "ok" else (age or 0),
         "done_key": j.done_key if j else "",
-        "last_run_at": j.last_run_at if j else None,
+        "last_run_at": last_check or (j.last_run_at if j else None),
+        "last_sent_at": j.last_run_at if j else None,
         "last_trigger": j.last_trigger if j else "",
         "last_result": j.last_result if j else {},
         "last_error": j.last_error if j else "",
@@ -217,19 +288,31 @@ def job_status(now=None):
 # এই প্রসেসে কোন কাজ কোন সময়কালের জন্য হয়ে গেছে বলে জানা — তাহলে প্রতি
 # মিনিটে ডাটাবেসে যেতে হয় না (Neon-কে অকারণে জাগিয়ে রাখে না)
 _known_done = {}
+# পাহারাদারের শেষ টিক — স্বাস্থ্য কার্ডের "শেষ চেক" (ডাটাবেসে লেখা হয় না)
+_last_check_at = None
 
 
 def run_due_jobs(trigger="scheduler", now=None):
+    global _last_check_at
     now_bd = timezone.localtime(now) if now else timezone.localtime()
     for name, key, fn in due_jobs(now_bd):
         if _known_done.get(name) == key:
             continue
+        # রিমাইন্ডার — কোনো ক্লাসের সময় না হলে ডাটাবেসে যাওয়াই হয় না
+        if name == "reminders":
+            try:
+                if not reminders_due(now_bd):
+                    continue
+            except Exception:
+                log.exception("reminder schedule could not be loaded")
+                continue  # পরের টিকে আবার চেষ্টা
         try:
             status, _ = run_job(name, key, fn, trigger)
         except Exception:
             continue  # ত্রুটি লেখা হয়ে গেছে; পরের টিকে আবার চেষ্টা
         if status in ("ran", "done"):
             _known_done[name] = key
+    _last_check_at = now_bd
 
 
 _started = False

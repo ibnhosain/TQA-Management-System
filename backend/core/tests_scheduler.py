@@ -8,6 +8,8 @@
 - মাসিক বকেয়া ১ তারিখে ফসকালেও মাসের পরের দিনগুলোতে ধরে নেয় — আগে
   একবার ফসকালে সে মাসের বকেয়া কখনোই তৈরি হতো না।
 - কাজ শেষ জানা থাকলে প্রতি মিনিটের টিকে ডাটাবেসে যায় না।
+- ক্লাসের রিমাইন্ডারের সময় না হলে প্রতি মিনিটের টিক ডাটাবেস ছোঁয় না —
+  Neon তখন ঘুমাতে পারে (আগে প্রতি মিনিটে লক নিত, ডাটাবেস সারাদিন জাগত)।
 """
 import importlib
 import os
@@ -22,6 +24,12 @@ from core import scheduler
 from core.models import ScheduledJob
 
 BD = ZoneInfo("Asia/Dhaka")
+
+
+def reset_schedule():
+    """রিমাইন্ডারের memory-তালিকা খালি — এক টেস্টের অবস্থা যেন পরেরটায় না যায়"""
+    scheduler._schedule.update(starts=None, loaded_at=None, dirty=False)
+    scheduler._last_check_at = None
 
 
 def bd(y, m, d, hh, mm):
@@ -110,6 +118,7 @@ class WhenJobsAreDue(TestCase):
 class NoDbWhenAlreadyDone(TestCase):
     def setUp(self):
         scheduler._known_done.clear()
+        reset_schedule()
 
     def tearDown(self):
         scheduler._known_done.clear()
@@ -338,24 +347,142 @@ class RemindersSchedule(TestCase):
         self.assertEqual(jobs["reminders"], "2026-11-20T01:07")
         self.assertNotIn("daily", jobs)  # রাত ১টা — দৈনিকের সময় হয়নি
 
+    def setUp(self):
+        reset_schedule()
+
+    def tearDown(self):
+        reset_schedule()
+
     def test_health(self):
+        """"শেষ চেক" আসে পাহারাদারের memory থেকে — ডাটাবেস থেকে নয়"""
         now = bd(2026, 11, 20, 14, 0)
         st = lambda: {j["name"]: j for j in scheduler.job_status(now)}["reminders"]
         self.assertEqual(st()["state"], "late")  # কখনো চলেনি
-        ScheduledJob.objects.create(name="reminders", last_run_at=now - timedelta(minutes=2))
+        scheduler._last_check_at = now - timedelta(minutes=2)
         self.assertEqual(st()["state"], "ok")
-        ScheduledJob.objects.filter(name="reminders").update(last_run_at=now - timedelta(minutes=10))
+        scheduler._last_check_at = now - timedelta(minutes=10)
         self.assertEqual((st()["state"], st()["overdue_minutes"]), ("late", 10))
-        ScheduledJob.objects.filter(name="reminders").update(last_error="X: boom")
+        ScheduledJob.objects.create(name="reminders", last_error="X: boom")
+        scheduler._last_check_at = now - timedelta(minutes=1)
         self.assertEqual(st()["state"], "error")
 
     def test_cron_endpoint_shares_the_minute_lock(self):
+        from datetime import time as T
+        from rest_framework.test import APIClient
+        from core.models import ClassSession, Course, User
+        now = timezone.localtime()
+        soon = now + timedelta(minutes=5)
+        t = User.objects.create(username="t", role="teacher", name_bn="T")
+        ClassSession.objects.create(course=Course.objects.create(name="Q", teacher=t), teacher=t,
+                                    date=soon.date(), time=T(soon.hour, soon.minute),
+                                    duration_min=60, kind="regular")
+        c = APIClient()
+        with mock.patch.dict(os.environ, {"CRON_SECRET": "s3cret"}), \
+                mock.patch("core.tasks.dispatch_whatsapp"):
+            r1 = c.get("/api/cron/reminders/?key=s3cret").json()
+            r2 = c.get("/api/cron/reminders/?key=s3cret").json()
+        self.assertEqual(r1["status"], "ran")
+        self.assertIn(r2["status"], ("done", "idle"))  # একই মিনিটে আবার নয়
+
+    def test_cron_endpoint_without_a_class_does_not_touch_the_database(self):
         from rest_framework.test import APIClient
         c = APIClient()
         with mock.patch.dict(os.environ, {"CRON_SECRET": "s3cret"}):
-            r1 = c.get("/api/cron/reminders/?key=s3cret").json()
-            r2 = c.get("/api/cron/reminders/?key=s3cret").json()
-        self.assertEqual((r1["status"], r2["status"]), ("ran", "done"))
+            self.assertEqual(c.get("/api/cron/reminders/?key=s3cret").json()["status"], "idle")
+            with self.assertNumQueries(0):
+                r = c.get("/api/cron/reminders/?key=s3cret").json()
+        self.assertEqual(r["status"], "idle")
+        self.assertFalse(ScheduledJob.objects.filter(name="reminders").exists())
+
+
+class NeonCanSleep(TestCase):
+    """প্রতি মিনিটের টিক ডাটাবেস ছোঁয় কেবল কোনো ক্লাসের রিমাইন্ডারের আগে।
+    Neon-এর বিল ডাটাবেস যত ঘণ্টা জাগে তার ওপর — আগে এই টিক প্রতি মিনিটে
+    লক নিত, তাই ডাটাবেস কখনো ঘুমাত না।"""
+
+    def setUp(self):
+        from datetime import time as T
+        from core.models import ClassSession, Course, User
+        scheduler._known_done.clear()
+        reset_schedule()
+        self.now = bd(2026, 11, 20, 13, 0)
+        # দৈনিক ও মাসিক আজকের মতো হয়ে গেছে
+        ScheduledJob.objects.create(name="daily", done_key="2026-11-20")
+        ScheduledJob.objects.create(name="monthly", done_key="2026-11")
+        t = User.objects.create(username="t", role="teacher", name_bn="T")
+        self.c = Course.objects.create(name="Qaida", teacher=t)
+        self.t = t
+        self.k = ClassSession.objects.create(course=self.c, teacher=t, date=self.now.date(),
+                                             time=T(15, 0), duration_min=60, kind="regular")
+        for target, kw in (("core.tasks.timezone.localtime", {"side_effect": lambda *a: self.now}),
+                           ("core.tasks.dispatch_whatsapp", {})):
+            p = mock.patch(target, **kw)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        scheduler._known_done.clear()
+        reset_schedule()
+
+    def tick(self, hh, mm, day=20):
+        self.now = bd(2026, 11, day, hh, mm)
+        scheduler.run_due_jobs("t", now=self.now)
+
+    def test_ticks_between_classes_do_not_touch_the_database(self):
+        self.tick(13, 0)  # প্রথম টিক — দৈনিক/মাসিক যাচাই আর তালিকা আনা
+        for mm in range(1, 30):
+            with self.assertNumQueries(0):
+                self.tick(13, mm)
+        self.assertEqual(scheduler._last_check_at, self.now)  # পাহারাদার চলছে
+
+    def test_reminder_still_goes_ten_minutes_before(self):
+        from core.models import ClassSession
+        self.tick(13, 0)
+        with self.assertNumQueries(0):
+            self.tick(14, 49)  # ১১ মিনিট আগে — এখনো নয়
+        self.tick(14, 51)
+        self.assertTrue(ClassSession.objects.get(pk=self.k.pk).reminder_sent)
+        self.tick(14, 52)  # পাঠানোর পর তালিকা নতুন করে — ক্লাসটি বাদ
+        with self.assertNumQueries(0):
+            self.tick(14, 53)
+
+    def test_class_added_through_the_app_is_picked_up(self):
+        """নতুন ক্লাস আসে অ্যাপের রিকোয়েস্টে — রিকোয়েস্ট এলেই তালিকা নতুন করে"""
+        from datetime import time as T
+        from rest_framework.test import APIClient
+        from core.models import ClassSession
+        self.tick(13, 0)
+        k2 = ClassSession.objects.create(course=self.c, teacher=self.t, date=self.now.date(),
+                                         time=T(13, 20), duration_min=60, kind="regular")
+        with self.assertNumQueries(0):
+            self.tick(13, 12)  # এখনো জানে না (অ্যাপের কোনো রিকোয়েস্ট আসেনি)
+        APIClient().get("/api/courses/")  # কেউ অ্যাপ ব্যবহার করলেন — ডাটাবেস জাগা
+        self.tick(13, 13)
+        self.assertTrue(ClassSession.objects.get(pk=k2.pk).reminder_sent)
+
+    def test_ping_does_not_count_as_app_use(self):
+        from rest_framework.test import APIClient
+        self.tick(13, 0)
+        APIClient().get("/api/ping/")
+        with self.assertNumQueries(0):
+            self.tick(13, 1)
+
+    def test_stale_list_is_refreshed_twice_a_day(self):
+        self.tick(13, 0)
+        with self.assertNumQueries(0):
+            self.tick(23, 0)  # ১০ ঘণ্টা — এখনো নয়
+        with self.assertNumQueries(1):
+            self.tick(1, 1, day=21)  # ১২ ঘণ্টা পেরোলে একবার (রোজের কাজের আগেই)
+
+
+class PingTouchesNoDatabase(TestCase):
+    """Render/cron-job.org-এর নিয়মিত পিং ডাটাবেস জাগায় না"""
+
+    def test_ping(self):
+        from django.test import Client
+        with self.assertNumQueries(0):
+            r = Client().get("/api/ping/")
+        self.assertEqual(r.status_code, 200)
 
 
 class WithoutWhatsAppApi(TestCase):
