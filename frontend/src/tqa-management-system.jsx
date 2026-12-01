@@ -9458,116 +9458,257 @@ function AccountsView({ db }) {
 
 /* ═══════════════ ওয়েবসাইট ফর্ম সাবমিশন (ফিচার ৮) ═══════════════ */
 function FormsView({ db, setDb }) {
-  const [forms, setForms] = useState(db.forms || []);
+  const [forms, setForms] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [tab, setTab] = useState("new"); // new | replied | all
+  const [type, setType] = useState("all"); // all | trial | contact
 
   useEffect(() => {
     api
       .admissions()
-      .then((data) => {
-        const contactForms = data.filter(
-          (a) => a.kind === "trial" || a.kind === "contact",
-        );
-        if (contactForms.length > 0)
-          setForms(
-            contactForms.map((a) => ({
+      .then((data) =>
+        /* ⚠️ আগে সার্ভারে একটাও না থাকলে নমুনা (ভুয়া) জমাগুলো দেখাত — এখন সবসময় আসল তালিকা */
+        setForms(
+          (data || [])
+            .filter((a) => a.kind === "trial" || a.kind === "contact")
+            .map((a) => ({
               id: a.id,
-              type: a.kind === "trial" ? "Free Trial" : "Contact",
+              kind: a.kind,
+              type: a.kind === "trial" ? "Free trial" : "Contact",
               name: a.name,
-              contact: a.contact || a.email,
+              age: a.age,
+              guardian: a.guardian || "",
+              country: a.country || "",
+              course: a.course_name || "",
+              time: a.preferred_time || "",
+              contact: a.contact || "",
+              email: a.email || "",
               msg: a.message || a.msg,
               date: a.applied_at || a.date,
               status: a.replied ? "replied" : "new",
             })),
-          );
-      })
+        ),
+      )
       .catch(() => {
-        /* keep mock */
-      });
+        /* নেট না থাকলে ফাঁকা — নিচে বার্তা দেখায় */
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   // "নতুন" থেকে "রিপ্লাই হয়েছে"-তে আনলে backend-এ প্রস্তুত WhatsApp বার্তা আসলেই
-  // পাঠানো হয় (আগে শুধু চিহ্নিত হতো, কোনো মেসেজ পাঠানো হতো না) — উল্টো দিকে
-  // (ভুলে চিহ্নিত হলে ফেরত) কোনো মেসেজ পাঠানোর দরকার নেই, শুধু ফ্ল্যাগ বদলায়
-  const toggle = async (id) => {
-    const f = forms.find((x) => x.id === id);
-    if (f?.status === "new") {
-      setBusyId(id);
-      try {
-        await api.sendAdmissionReply(id);
-        notice("✔ WhatsApp reply sent.");
-        setForms((prev) =>
-          prev.map((x) => (x.id === id ? { ...x, status: "replied" } : x)),
-        );
-      } catch (e) {
-        notice(
-          "Could not send reply —" +
-            (e?.data?.error || e?.message || "Verify"),
-        );
-      }
-      setBusyId(null);
-    } else {
-      try {
-        await api.replyAdmission(id, false);
-      } catch {
-        /* ignore */
-      }
-      setForms((prev) =>
-        prev.map((x) => (x.id === id ? { ...x, status: "new" } : x)),
-      );
+  // পাঠানো হয় (আগে শুধু চিহ্নিত হতো, কোনো মেসেজ পাঠানো হতো না)
+  const sendReply = async (f) => {
+    setBusyId(f.id);
+    try {
+      await api.sendAdmissionReply(f.id);
+      notice(`✔ WhatsApp reply sent to ${f.name}.`);
+      setForms((prev) => prev.map((x) => (x.id === f.id ? { ...x, status: "replied" } : x)));
+    } catch (e) {
+      notice("Could not send reply — " + (e?.data?.error || e?.message || "Please try again"));
     }
+    setBusyId(null);
   };
+  // ভুলে চিহ্নিত হলে ফেরত — কোনো মেসেজ যায় না, শুধু চিহ্ন বদলায়। আগে এক চাপেই
+  // ফেরত যেত, আর আবার চাপলে একই মানুষকে দ্বিতীয়বার মেসেজ চলে যেত।
+  const markNew = (f) =>
+    askConfirm(
+      `Mark ${f.name} as not replied? No message is sent now — but pressing "Send WhatsApp reply" again would message them a second time.`,
+      async () => {
+        try {
+          await api.replyAdmission(f.id, false);
+        } catch {
+          /* চিহ্নটা পর্দায় বদলায়; সার্ভারে না গেলে পরের লোডে আগের মতো দেখাবে */
+        }
+        setForms((prev) => prev.map((x) => (x.id === f.id ? { ...x, status: "new" } : x)));
+      },
+      { yes: "Yes, mark as new", no: "Cancel" },
+    );
+
+  const ofType = forms.filter((f) => type === "all" || f.kind === type);
+  const fresh = ofType.filter((f) => f.status === "new");
+  const replied = ofType.filter((f) => f.status !== "new");
+  const shown = (tab === "new" ? fresh : tab === "replied" ? replied : ofType)
+    .slice()
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  const digits = (s) => String(s || "").replace(/\D/g, "");
+  const daysAgo = (d) => {
+    const n = Math.round((new Date(new Date().toDateString()) - new Date(d + "T00:00:00")) / 86400000);
+    return isNaN(n) ? "" : n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
+  };
+  const chip = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 5,
+    fontSize: 12,
+    fontWeight: 600,
+    padding: "3px 9px",
+    borderRadius: 99,
+    background: "#f1f5f3",
+    color: "#475569",
+    whiteSpace: "nowrap",
+  };
+  const trials = forms.filter((f) => f.kind === "trial");
+  const contacts = forms.filter((f) => f.kind === "contact");
+  const newAll = forms.filter((f) => f.status === "new");
+
   return (
-    <Section
-      title="Website Form Submissions"
-      sub="Submissions from the contact and free-trial forms on tarbiyatulquran.org"
-    >
-      <div style={{ display: "grid", gap: 10 }}>
-        {forms.map((f) => (
-          <div
-            key={f.id}
-            style={{
-              ...S.card,
-              padding: 16,
-              display: "flex",
-              gap: 12,
-              flexWrap: "wrap",
-              alignItems: "flex-start",
-              borderLeft: `4px solid ${f.status === "new" ? C.gold : C.line}`,
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 220 }}>
-              <div style={{ fontWeight: 800 }}>
-                {f.name}{" "}
-                <Tag color={C.blue} bg={C.blueBg}>
-                  {f.type}
-                </Tag>{" "}
-                {f.status === "new" && (
-                  <Tag color={C.gold} bg={C.amberBg}>
-                    New
-                  </Tag>
-                )}
-              </div>
-              <div style={{ fontSize: 12.5, color: C.muted, margin: "3px 0" }}>
-                <Ico e="📞" /> {f.contact} · {fmtDate(f.date)}
-              </div>
-              <div style={{ fontSize: 13.5 }}>{f.msg}</div>
-            </div>
-            <Btn
-              sm
-              kind={f.status === "new" ? "primary" : "soft"}
-              onClick={() => toggle(f.id)}
-              style={{ opacity: busyId === f.id ? 0.6 : 1 }}
-            >
-              {busyId === f.id
-                ? "⏳ Sending…"
-                : f.status === "new"
-                  ? "📲 Send WhatsApp reply"
-                  : "✔ Replied"}
-            </Btn>
-          </div>
-        ))}
+    <Section title="Website Form Submissions" sub="Free-trial requests and contact messages from tarbiyatulquran.org">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 14 }}>
+        <Stat
+          icon="📨"
+          label="Not replied"
+          value={String(newAll.length)}
+          note={newAll.length ? "Waiting for your reply" : "All replied, Alhamdulillah"}
+          accent={newAll.length ? C.gold : C.emerald}
+          onClick={() => {
+            setTab("new");
+            setType("all");
+          }}
+        />
+        <Stat icon="🌱" label="Free-trial requests" value={String(trials.length)} note="Make their ID on the Trial page" accent={C.emerald} onClick={() => setType("trial")} />
+        <Stat icon="💬" label="Contact messages" value={String(contacts.length)} note="Questions from the website" accent={C.blue} onClick={() => setType("contact")} />
       </div>
+
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+        <div className="tqa-seg" role="tablist" aria-label="Status">
+          {[
+            ["new", "Not replied", fresh.length],
+            ["replied", "Replied", replied.length],
+            ["all", "All", ofType.length],
+          ].map(([k, l, n]) => (
+            <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+              {l} <span style={{ opacity: 0.7 }}>{n}</span>
+            </button>
+          ))}
+        </div>
+        <div className="tqa-seg" role="tablist" aria-label="Kind">
+          {[
+            ["all", "Both"],
+            ["trial", "Free trial"],
+            ["contact", "Contact"],
+          ].map(([k, l]) => (
+            <button key={k} className={type === k ? "on" : ""} onClick={() => setType(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <Loader text="Loading submissions" />
+      ) : shown.length === 0 ? (
+        <EmptyState
+          icon={tab === "new" ? "✅" : "📭"}
+          title={tab === "new" ? "Nothing waiting" : "Nothing here yet"}
+          text={tab === "new" ? "New messages from the website will appear here." : "Submissions you reply to move here."}
+        />
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 420px), 1fr))", gap: 12 }}>
+          {shown.map((f) => {
+            const isNew = f.status === "new";
+            const col = f.kind === "trial" ? C.emerald : C.blue;
+            return (
+              <div key={f.id} style={{ ...S.card, padding: 0, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }}>
+                <div style={{ height: 4, background: isNew ? C.gold : C.line }} />
+                <div style={{ padding: 14, display: "grid", gap: 10, flex: 1, alignContent: "start" }}>
+                  <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                    <Initials name={f.name} size={40} tone={col} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <b style={{ fontSize: 15, color: C.text }}>{f.name}</b>
+                        {f.age ? <span style={{ fontSize: 13, color: C.muted }}>{f.age} yrs</span> : null}
+                        <Tag color={col} bg={f.kind === "trial" ? C.greenBg : C.blueBg}>
+                          {f.type}
+                        </Tag>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+                        {f.date ? `${daysAgo(f.date)} · ${fmtDate(f.date)}` : ""}
+                      </div>
+                    </div>
+                    {isNew ? (
+                      <Tag color={C.gold} bg={C.amberBg}>
+                        New
+                      </Tag>
+                    ) : (
+                      <Tag>✔ Replied</Tag>
+                    )}
+                  </div>
+                  {(f.course || f.country || f.time || f.guardian) && (
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {f.guardian && (
+                        <span style={chip}>
+                          <Ico e="👤" size={13} style={{ verticalAlign: 0 }} /> {f.guardian}
+                        </span>
+                      )}
+                      {f.course && (
+                        <span style={chip}>
+                          <Ico e="📖" size={13} style={{ verticalAlign: 0 }} /> {f.course}
+                        </span>
+                      )}
+                      {f.country && (
+                        <span style={chip}>
+                          <Ico e="🌍" size={13} style={{ verticalAlign: 0 }} /> {f.country}
+                        </span>
+                      )}
+                      {f.time && (
+                        <span style={chip}>
+                          <Ico e="🕐" size={13} style={{ verticalAlign: 0 }} /> {f.time}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: "4px 14px", flexWrap: "wrap", fontSize: 13, color: C.text }}>
+                    {f.contact && (
+                      <span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>
+                        <Ico e="📞" size={13} style={{ verticalAlign: 0, color: C.muted }} /> {f.contact}
+                      </span>
+                    )}
+                    {f.email && (
+                      <a
+                        href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(f.email)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{ display: "inline-flex", gap: 5, alignItems: "center", color: C.emerald, fontWeight: 600, textDecoration: "none" }}
+                        title="Write an email in Gmail"
+                      >
+                        <Ico e="📧" size={13} style={{ verticalAlign: 0 }} /> {f.email}
+                      </a>
+                    )}
+                  </div>
+                  {f.msg && (
+                    <div style={{ fontSize: 13.5, color: C.text, lineHeight: 1.55, padding: "9px 12px", borderRadius: 10, background: "#f6f8f7", borderLeft: `3px solid ${col}55`, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                      {f.msg}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: "flex", gap: 8, padding: "10px 14px", borderTop: `1px solid ${C.line}`, background: "#fafcfb", flexWrap: "wrap", alignItems: "center" }}>
+                  {isNew ? (
+                    <Btn sm onClick={() => sendReply(f)} disabled={busyId === f.id} style={{ opacity: busyId === f.id ? 0.6 : 1 }} title="The academy's ready reply goes to this number on WhatsApp">
+                      {busyId === f.id ? "⏳ Sending…" : "📲 Send WhatsApp reply"}
+                    </Btn>
+                  ) : (
+                    <Btn sm kind="ghost" onClick={() => markNew(f)}>
+                      ↩ Mark as not replied
+                    </Btn>
+                  )}
+                  {digits(f.contact).length >= 8 && (
+                    <a
+                      href={`https://wa.me/${digits(f.contact)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ fontSize: 12.5, color: C.emerald, fontWeight: 600, textDecoration: "none", marginLeft: "auto" }}
+                      title="Open a WhatsApp chat yourself"
+                    >
+                      Open chat ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </Section>
   );
 }
