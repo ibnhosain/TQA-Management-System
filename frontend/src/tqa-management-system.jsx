@@ -16357,8 +16357,16 @@ const splitPhone = (full) => {
     }
   return { iso: "", local: d };
 };
-const joinPhone = (iso, local) =>
-  dialDigits(iso) + String(local || "").replace(/\D/g, "");
+/* ⚠️ দুটো সাধারণ ভুল শোধরানো — দেশের কোড আবার লিখে ফেলা (আমেরিকায় "1774…" →
+   +1 1774…, লাইভে এমন নম্বরে WhatsApp পৌঁছায়নি) আর দেশের ভেতরের শুরুর ০
+   (বাংলাদেশে "017…" → +880 017…)। ইতালির নম্বরে শুরুর ০ থাকে, তাই সেখানে নয়। */
+const joinPhone = (iso, local) => {
+  const dial = dialDigits(iso);
+  let d = String(local || "").replace(/\D/g, "");
+  if (dial && d.length >= 11 && d.startsWith(dial)) d = d.slice(dial.length);
+  if (dial && iso !== "IT") d = d.replace(/^0+/, "");
+  return dial + d;
+};
 
 /* শিক্ষার্থীর দেশে এখন কয়টা বাজে — বাংলাদেশ সময়ের পাশে (পরিচালক/এডমিনের
    তালিকায়)। বার আলাদা হলে দুই দিকেই বার দেখায়: "Fri 8:15 PM" বনাম

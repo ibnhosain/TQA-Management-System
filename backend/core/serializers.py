@@ -3,6 +3,7 @@ from rest_framework import serializers
 from django.utils import timezone
 from .safe_html import clean_html
 from .utils import clean_timezone
+from .phones import fix_phone
 from .models import (User, AcademicBook, Course, SyllabusItem, Lecture, LectureTopic,
                      Routine, ClassSession, Attendance, Question, Assignment, Exam,
                      Submission, ExamResult, FeePayment, DueMonth, TeacherPayment,
@@ -36,6 +37,13 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate_timezone_override(self, value):
         return clean_timezone(value)
+
+    # দেশের কোড দুবার (+1 1…) বা কোডের পরে দেশের ভেতরের ০ (+880 0…) — WhatsApp পৌঁছায় না
+    def validate_phone(self, value):
+        return fix_phone(value)
+
+    def validate_guardian_phone(self, value):
+        return fix_phone(value)
 
     def get_due_months(self, obj):
         """যে মাসগুলোর টাকা সত্যিই বাকি।
@@ -315,6 +323,9 @@ class TrialSerializer(serializers.ModelSerializer):
                   "teacher", "teacher_name", "trial_admission", "plain_password",
                   "days_left", "expired", "date_joined"]
         read_only_fields = ["username", "plain_password", "date_joined"]
+
+    def validate_phone(self, value):
+        return fix_phone(value)
 
 
 class UserAdminSerializer(UserSerializer):
