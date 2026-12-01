@@ -12594,6 +12594,8 @@ function ManageView({ db, setDb, user, refresh }) {
   const [allUsers, setAllUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [roleTab, setRoleTab] = useState("all"); // all | student | teacher | admin
+  const [uq, setUq] = useState(""); // খোঁজা
 
   // ব্যাকএন্ড থেকে সব ব্যবহারকারী লোড — ব্যর্থ হলে mock USERS
   const loadUsers = async () => {
@@ -13070,7 +13072,7 @@ function ManageView({ db, setDb, user, refresh }) {
   return (
     <Section
       title="Management"
-      sub="Full director control — everyone's ID and password, detailed reports; nothing is hidden"
+      sub="Everything the director controls — logins, reports, permissions, messages to everyone, backups and timezones"
       action={
         <Btn
           onClick={() => {
@@ -13089,70 +13091,113 @@ function ManageView({ db, setDb, user, refresh }) {
             setShow(true);
           }}
         >
-          + New user
+          ➕ New user
         </Btn>
       }
     >
       <SchedulerHealthCard />
       {loading && <Loader text="Loading user list" />}
-      <div style={{ ...S.card, marginBottom: 14 }}>
-        <div style={{ fontWeight: 800, marginBottom: 10 }}>
-          <Ico e="👥" /> All users — with IDs, passwords and reports
-        </div>
-        <Table
-          head={[
-            "Name",
-            "Role",
-            "Login ID",
-            "Password",
-            "Report",
-            "Action",
-          ]}
-          rows={allUsers.map((u) => [
-            u.name,
-            <Tag
-              key="r"
-              color={
-                u.role === "director"
-                  ? C.red
-                  : u.role === "admin"
-                    ? C.emerald
-                    : u.role === "teacher"
-                      ? C.gold
-                      : C.blue
-              }
-              bg={C.cream}
-            >
-              {roleBn[u.role]}
-            </Tag>,
-            u.user,
-            <code
-              key="p"
-              style={{
-                background: C.cream,
-                padding: "2px 8px",
-                borderRadius: 6,
-                fontSize: 12,
-              }}
-            >
-              {u.pass}
-            </code>,
-            <Btn key="rep" sm kind="ghost" onClick={() => setReport(u)}>
-              📊 Details
-            </Btn>,
-            <span key="a" style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-              <Btn sm kind="soft" onClick={() => openEdit(u)}>
-                ✏️ Edit
-              </Btn>
-              {u.role !== "director" && (
-                <Btn sm kind="danger" onClick={() => delUser(u)}>
-                  Delete
-                </Btn>
-              )}
-            </span>,
-          ])}
-        />
-      </div>
+      {(() => {
+        const ROLE_COL = { director: C.red, admin: C.emerald, teacher: C.gold, student: C.blue, trial: "#7c3aed" };
+        const counts = (r) => allUsers.filter((u) => u.role === r).length;
+        const tabs = [
+          ["all", "Everyone", allUsers.length],
+          ["student", "Students", counts("student")],
+          ["teacher", "Teachers", counts("teacher")],
+          ["admin", "Admins", counts("admin") + counts("director")],
+        ];
+        const needle = uq.trim().toLowerCase();
+        const shown = allUsers
+          .filter((u) => roleTab === "all" || u.role === roleTab || (roleTab === "admin" && u.role === "director"))
+          .filter((u) => !needle || [u.name, u.user].some((v) => String(v || "").toLowerCase().includes(needle)));
+        const copy = (u) =>
+          (navigator.clipboard ? navigator.clipboard.writeText(`ID: ${u.user}\nPassword: ${u.pass}`) : Promise.reject()).then(
+            () => notice(`✔ ${u.name}'s login copied`),
+            () => notice("Could not copy — please select and copy by hand."),
+          );
+        const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12.5, fontWeight: 600, color: C.text };
+        return (
+          <div style={{ ...S.card, marginBottom: 14, display: loading ? "none" : undefined }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+              <div style={{ fontWeight: 700, fontSize: 15, color: C.text, display: "flex", alignItems: "center", gap: 7, marginRight: "auto" }}>
+                <Ico e="👥" size={17} style={{ verticalAlign: 0, color: C.emerald }} /> All users — IDs, passwords and reports
+              </div>
+              <input
+                style={{ ...S.input, width: 240, maxWidth: "100%" }}
+                value={uq}
+                onChange={(e) => setUq(e.target.value)}
+                placeholder="Search name or ID"
+              />
+            </div>
+            <div className="tqa-seg" role="tablist" aria-label="Role" style={{ marginBottom: 10 }}>
+              {tabs.map(([k, l, n]) => (
+                <button key={k} className={roleTab === k ? "on" : ""} onClick={() => setRoleTab(k)}>
+                  {l} <span style={{ opacity: 0.7 }}>{n}</span>
+                </button>
+              ))}
+            </div>
+            {shown.length === 0 ? (
+              <div style={{ padding: "18px 4px", fontSize: 13, color: C.muted, textAlign: "center" }}>No one matches.</div>
+            ) : (
+              <div style={{ border: `1px solid ${C.line}`, borderRadius: 12, overflow: "hidden" }}>
+                {shown.map((u) => {
+                  const col = ROLE_COL[u.role] || C.muted;
+                  return (
+                    <div key={u.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "9px 12px", borderBottom: `1px solid ${C.line}`, flexWrap: "wrap" }}>
+                      <Initials name={u.name} size={34} tone={col} />
+                      <div style={{ flex: "1 1 180px", minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 14, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.name}</div>
+                        <span style={{ fontSize: 11.5, fontWeight: 600, color: col }}>{roleBn[u.role] || u.role}</span>
+                      </div>
+                      <div style={{ flex: "1 1 220px", display: "flex", gap: "2px 12px", flexWrap: "wrap", alignItems: "center", fontSize: 12.5 }}>
+                        <span>
+                          <span style={{ color: C.muted }}>ID </span>
+                          <span style={mono}>{u.user}</span>
+                        </span>
+                        <span>
+                          <span style={{ color: C.muted }}>Password </span>
+                          <span style={mono}>{u.pass}</span>
+                        </span>
+                      </div>
+                      <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        {/* পাসওয়ার্ড জানা না থাকলেও জায়গাটা থাকে — নইলে সারিগুলোর আইডি-কলাম এলোমেলো হয় */}
+                        <Btn
+                          sm
+                          kind="ghost"
+                          title="Copy ID and password"
+                          onClick={() => copy(u)}
+                          aria-hidden={!(u.pass && u.pass !== "••••")}
+                          tabIndex={u.pass && u.pass !== "••••" ? 0 : -1}
+                          style={{ padding: "6px 9px", visibility: u.pass && u.pass !== "••••" ? "visible" : "hidden" }}
+                        >
+                          📋
+                        </Btn>
+                        <Btn sm kind="ghost" onClick={() => setReport(u)}>
+                          📊 Report
+                        </Btn>
+                        <Btn sm kind="soft" title="Edit" onClick={() => openEdit(u)} style={{ padding: "6px 9px" }}>
+                          ✏️
+                        </Btn>
+                        <Btn
+                          sm
+                          kind="danger"
+                          title={`Delete ${u.name}`}
+                          onClick={() => u.role !== "director" && delUser(u)}
+                          aria-hidden={u.role === "director"}
+                          tabIndex={u.role === "director" ? -1 : 0}
+                          style={{ padding: "6px 9px", visibility: u.role === "director" ? "hidden" : "visible" }}
+                        >
+                          🗑
+                        </Btn>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
       <div style={{ ...S.card, marginBottom: 14 }}>
         <div style={{ fontWeight: 800, marginBottom: 4 }}>
           <Ico e="🔑" /> Special permission — correcting mistakes
@@ -13206,25 +13251,8 @@ function ManageView({ db, setDb, user, refresh }) {
       <BroadcastCard user={user} />
       <BackupCard />
       <TimezoneManagerCard />
-      <div style={{ ...S.card, border: `1.5px solid #f3c9b8` }}>
-        <div style={{ fontWeight: 800, marginBottom: 4, color: C.red }}>
-          <Ico e="⚠" /> Danger zone
-        </div>
-        <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 10 }}>
-          Classes, exams, notices, books — every page has a separate "Delete" button for the director. In addition:
-        </div>
-        <Btn
-          kind="danger"
-          sm
-          onClick={() =>
-            askConfirm("Delete all notifications?", () =>
-              setDb((d) => ({ ...d, notifications: [] })),
-            )
-          }
-        >
-          Clear all notifications
-        </Btn>
-      </div>
+      {/* "Danger zone → Clear all notifications" সরানো হয়েছে — বোতামটি কেবল এই পর্দার
+          নমুনা তালিকা মুছত, সার্ভারের আসল নোটিফিকেশন (ঘণ্টা) কখনো ছুঁত না। */}
       {report && userReport({ u: report })}
       {show && (
         <Modal
