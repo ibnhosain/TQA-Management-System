@@ -15980,9 +15980,13 @@ function StudentLocalClock({ s }) {
   if (zone === "Asia/Dhaka") return null;
   const dayDiffers = todayIn(zone) !== todayIn("Asia/Dhaka");
   return (
-    <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2, whiteSpace: "nowrap" }}>
-      <Ico e="🕐" /> <b style={{ color: C.text }}>{fmtClock(zone, dayDiffers)}</b> {zoneCity(zone)}
-      {" · "}🇧🇩 {fmtClock("Asia/Dhaka", dayDiffers)}
+    <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>
+      {/* দুই টুকরা আলাদা ভাঙে না, কিন্তু ঘর সরু হলে দ্বিতীয়টি নিচের লাইনে যায় */}
+      <span style={{ whiteSpace: "nowrap" }}>
+        <Ico e="🕐" /> <b style={{ color: C.text }}>{fmtClock(zone, dayDiffers)}</b> {zoneCity(zone)}
+      </span>
+      {" · "}
+      <span style={{ whiteSpace: "nowrap" }}>🇧🇩 {fmtClock("Asia/Dhaka", dayDiffers)}</span>
     </div>
   );
 }
@@ -15996,6 +16000,9 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
   const [idBusy, setIdBusy] = useState(false); // "স্টুডেন্ট আইডি তৈরি করুন" চলছে কিনা
   const [courseList, setCourseList] = useState(courses || []); // আসল কোর্স তালিকা (ড্রপডাউনে)
   const [teachers, setTeachers] = useState([]); // উস্তাদ তালিকা (কার কাছে পড়ে)
+  const [q, setQ] = useState(""); // খোঁজা
+  const [tab, setTab] = useState("all"); // all | dues | setup
+  const [courseF, setCourseF] = useState(""); // কোর্স দিয়ে ছাঁকা
 
   // ব্যাকএন্ড থেকে স্টুডেন্ট তালিকা লোড — ব্যর্থ হলে mock USERS
   // ফি স্টেটাস আসল পেমেন্ট দেখে বলার জন্য (null = এখনো আসেনি)
@@ -16040,6 +16047,11 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
           days: s.class_days || [],
           studentId: s.student_id || "", // অটো/ম্যানুয়াল স্টুডেন্ট আইডি (SH-LC-US-007)
           dues: s.due_months || [], // বকেয়া মাসের তালিকা — "Details"-এ ফি স্টেটাস দেখাতে
+          feeCurrency: s.fee_currency || "BDT",
+          // ⚠️ আগে এ দুটো আনা হতো না — এডিট খুললে উস্তাদের ঘর খালি থাকত, আর
+          // সেভ করলে teacher: null গিয়ে শিক্ষার্থীর উস্তাদ মুছে যেত
+          teacherId: s.teacher || "",
+          teacherName: s.teacher_name || "",
         })),
       );
     } catch {
@@ -16153,6 +16165,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
         email: edit.email,
         guardian: edit.guardian,
         monthly_fee: +edit.fee || DEFAULT_FEE,
+        fee_currency: edit.feeCurrency || "BDT",
         class_days: edit.days || [],
         // খালি পাঠালে সার্ভার নিজেই অটো আইডি তৈরি করে দেয় (নতুন স্টুডেন্টে);
         // পরিচালক নিজে কিছু লিখলে সেটাই বসে
@@ -16172,7 +16185,11 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
          আর অন্য পাতায় কোর্স অনুযায়ী তালিকা ভুল থেকে যেত।
          এখন এডিটেও কাজ করে: আগের কোর্স থেকে সরিয়ে নতুনটিতে বসানো হয়। */
       let courseMoved = false;
-      if (sid) {
+      // ⚠️ কোর্সের ঘর না বদলালে কোর্সে হাত দেওয়া হয় না। আগে সবসময় চলত —
+      // দুই কোর্সের শিক্ষার্থীর শুধু ফোন নম্বর বদলালেও এডিট-ফর্মে প্রথম
+      // কোর্সটি থাকত, আর সেভ করলে দ্বিতীয় কোর্স থেকে চুপচাপ বাদ পড়ত।
+      const courseChanged = !edit.id || String(edit.courseId || "") !== String(edit.origCourseId || "");
+      if (sid && courseChanged) {
         const wantId = String(edit.courseId || "");
         const inCourse = (c) =>
           ((c && c.studentIds) || []).some((x) => String(x) === String(sid));
@@ -16275,6 +16292,133 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
         );
       }
     });
+  /* ── পাতার সহায়ক ── */
+  const coursesOf = (s) =>
+    courseList.filter((c) => (c.studentIds || []).some((x) => String(x) === String(s.id)));
+  // "কার কাছে পড়ে" — শিক্ষার্থীর নিজের উস্তাদ, না থাকলে কোর্সের উস্তাদ
+  const teacherOfStudent = (s) =>
+    s.teacherName ||
+    teacherNameOf(s.teacherId) ||
+    coursesOf(s).map((c) => c.teacherName || teacherNameOf(c.teacherId)).find(Boolean) ||
+    "";
+  const needsSetup = (s) => coursesOf(s).length === 0 || !teacherOfStudent(s);
+  const withDues = students.filter((s) => (s.dues || []).length > 0);
+  const dueMonths = withDues.reduce((a, s) => a + s.dues.length, 0);
+  const setupList = students.filter(needsSetup);
+  const countries = new Set(students.map((s) => s.country).filter(Boolean));
+  const needle = q.trim().toLowerCase();
+  const shown = students
+    .filter((s) => (tab === "dues" ? (s.dues || []).length > 0 : tab === "setup" ? needsSetup(s) : true))
+    .filter((s) => !courseF || coursesOf(s).some((c) => String(c.id) === courseF))
+    .filter(
+      (s) =>
+        !needle ||
+        [s.name, s.studentId, s.guardian, s.user, s.phone, s.country, s.email].some((v) =>
+          String(v || "").toLowerCase().includes(needle),
+        ),
+    )
+    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+  const copyLogin = (s) =>
+    (navigator.clipboard ? navigator.clipboard.writeText(`ID: ${s.user}\nPassword: ${s.pass}`) : Promise.reject()).then(
+      () => notice(`✔ ${s.name}'s login copied`),
+      () => notice("Could not copy — please select and copy by hand."),
+    );
+  const openEdit = (s) => {
+    const p = splitPhone(s.phone);
+    setEdit({
+      id: s.id,
+      name: s.name,
+      country: s.country || "",
+      timezone: s.timezone || "",
+      tzOverride: s.tzOverride || "",
+      phoneIso: p.iso,
+      phone: p.local,
+      email: s.email || "",
+      guardian: s.guardian || "",
+      fee: s.fee,
+      feeCurrency: s.feeCurrency || "BDT",
+      days: s.days || [],
+      user: s.user,
+      pass: s.pass,
+      studentId: s.studentId || "",
+      // ⚠️ আগে এ দুটো ভরাই হতো না, তাই এডিট খুললে ঘর
+      // দুটো খালি দেখাত — মনে হতো কোর্স/উস্তাদ বসানোই নেই
+      courseId: (coursesOf(s)[0] || {}).id || "",
+      origCourseId: (coursesOf(s)[0] || {}).id || "", // কোর্স বদলেছে কিনা বুঝতে
+      teacherId: s.teacherId || "",
+    });
+  };
+  const openNew = () =>
+    setEdit({
+      name: "",
+      country: "",
+      phoneIso: "BD",
+      phone: "",
+      email: "",
+      guardian: "",
+      fee: DEFAULT_FEE,
+      feeCurrency: "BDT",
+      days: [],
+      user: "",
+      pass: genPass(),
+      studentId: "", // খালি রাখলে সার্ভার নিজেই তৈরি করে দেবে
+      courseId: courseList[0]?.id || "",
+      teacherId: courseList[0]?.teacherId || "",
+    });
+
+  const chip = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 5,
+    fontSize: 12,
+    fontWeight: 600,
+    padding: "3px 9px",
+    borderRadius: 99,
+    background: "#f1f5f3",
+    color: "#475569",
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  };
+  const idChip = {
+    background: "#fff",
+    border: `1px solid ${C.line}`,
+    color: C.emerald,
+    padding: "2px 8px",
+    borderRadius: 99,
+    fontSize: 11.5,
+    fontWeight: 700,
+    whiteSpace: "nowrap",
+    flexShrink: 0,
+  };
+  const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12.5, fontWeight: 600, color: C.text, overflowWrap: "anywhere" };
+  const waLink = (s, label = "WhatsApp") =>
+    s.phone ? (
+      <a
+        href={`https://wa.me/${s.phone}?text=${encodeURIComponent(waHi(s))}`}
+        target="_blank"
+        rel="noreferrer"
+        title={`Message ${s.guardian || s.name} on WhatsApp`}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
+          padding: "6px 12px",
+          borderRadius: 10,
+          background: "#25D366",
+          color: "#fff",
+          fontSize: 12.5,
+          fontWeight: 700,
+          textDecoration: "none",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <Ico e="💬" size={14} style={{ verticalAlign: 0 }} /> {label}
+      </a>
+    ) : null;
+
   /* এক স্টুডেন্টের পূর্ণ চিত্র */
   /* ⚠️ এটি কম্পোনেন্ট নয়, সাধারণ ফাংশন — আর নামটাও ছোট হাতের সেই
      কারণেই। প্যারেন্টের ভেতরে ঘোষিত কম্পোনেন্ট প্রতিবার নতুন ফাংশন
@@ -16288,7 +16432,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
      ⚠️ ভেতরে কোনো হুক রাখা যাবে না; শর্তসাপেক্ষে ডাকা হয় বলে সেটি
      React-এর নিয়ম ভাঙত। */
   const studentDetail = ({ s }) => {
-    const cs = courseList.filter((c) => (c.studentIds || []).includes(s.id));
+    const cs = coursesOf(s);
     const routines = (db.routine || []).filter((r) =>
       r.studentIds && r.studentIds.length
         ? r.studentIds.includes(s.id)
@@ -16311,685 +16455,678 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
     const myWaived = (waived || []).filter(
       (x) => String(x.user) === String(s.id),
     );
-    const inf = (k, v) => (
-      <div
-        style={{
-          padding: "8px 10px",
-          background: C.cream,
-          borderRadius: 10,
-          fontSize: 13,
-        }}
-      >
-        {k}: <b>{v || "—"}</b>
+    const col = cs[0]?.color || C.emerald;
+    const field = (icon, k, v) => (
+      <div style={{ padding: "10px 12px", borderRadius: 12, background: "#f7f9f8", border: `1px solid ${C.line}`, minWidth: 0 }}>
+        <div style={{ fontSize: 11.5, fontWeight: 600, color: C.muted, display: "flex", alignItems: "center", gap: 5 }}>
+          <Ico e={icon} size={13} style={{ verticalAlign: 0 }} /> {k}
+        </div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: C.text, marginTop: 3, overflowWrap: "anywhere" }}>{v || <span style={{ color: C.muted, fontWeight: 400 }}>—</span>}</div>
+      </div>
+    );
+    const head = (icon, t) => (
+      <div style={{ fontWeight: 700, fontSize: 14, color: C.text, margin: "16px 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
+        <Ico e={icon} size={16} style={{ verticalAlign: 0, color: C.emerald }} /> {t}
       </div>
     );
     return (
-      <Modal
-        title={`Details — ${s.name}`}
-        onClose={() => setDetail(null)}
-        wide
-      >
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: 8,
-            marginBottom: 12,
-          }}
-        >
-          {inf("Student ID", s.studentId)}
-          {inf("Father's/guardian's name", s.guardian)}
-          {s.email ? (
-            <div
-              style={{
-                padding: "8px 10px",
-                background: C.cream,
-                borderRadius: 10,
-                fontSize: 13,
-              }}
-            >
-              Email:{" "}
+      <Modal title={`Details — ${s.name}`} onClose={() => setDetail(null)} wide>
+        <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", padding: 14, borderRadius: 14, background: col + "0c", border: `1px solid ${col}26` }}>
+          <Initials name={s.name} size={54} tone={col} />
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontWeight: 700, fontSize: 18, color: C.text, lineHeight: 1.3 }}>{s.name}</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              {s.studentId && <span style={idChip} title="Student ID">{s.studentId}</span>}
+              {cs.map((c) => (
+                <span key={c.id} style={{ ...chip, background: (c.color || C.emerald) + "16", color: c.color || C.emerald }}>
+                  <Ico e="📖" size={13} style={{ verticalAlign: 0 }} /> {c.name}
+                </span>
+              ))}
+            </div>
+          </div>
+          {waLink(s)}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8, marginTop: 12 }}>
+          {field("👤", "Father's/guardian's name", s.guardian)}
+          {field("🌍", "Country", s.country ? <>{s.country}<StudentLocalClock s={s} /></> : "")}
+          {field("📞", "WhatsApp", s.phone ? "+" + s.phone : "")}
+          {field(
+            "📧",
+            "Email",
+            s.email ? (
               <a
                 href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(s.email)}`}
                 target="_blank"
                 rel="noreferrer"
-                style={{ color: C.emerald, fontWeight: 700 }}
+                style={{ color: C.emerald, fontWeight: 600 }}
                 title="Compose a new mail in Gmail"
               >
                 {s.email}
               </a>
+            ) : "",
+          )}
+          {field("🔑", "Login ID", <span style={mono}>{s.user}</span>)}
+          {field("🔒", "Password", <span style={mono}>{s.pass}</span>)}
+        </div>
+
+        {head("💵", "Fees")}
+        <div style={{ padding: "12px 14px", borderRadius: 12, border: `1px solid ${C.line}`, display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: 13, color: C.muted }}>Monthly fee</span>
+            <b style={{ fontSize: 15, color: C.text }}>{money(s.fee, s.feeCurrency)}</b>
+            <span style={{ marginLeft: "auto" }}>
+              {dues.length ? (
+                <Tag color={C.red} bg={C.redBg}>
+                  {dues.length} {dues.length === 1 ? "month" : "months"} due
+                </Tag>
+              ) : myPays === null ? (
+                <Tag color={C.muted} bg={C.cream}>
+                  Checking…
+                </Tag>
+              ) : myPays.length > 0 ? (
+                <Tag>Paid ✔ — latest {myPays[0].month_label}</Tag>
+              ) : myWaived.length > 0 ? (
+                /* মওকুফ ≠ পরিশোধিত — টাকা আসেনি, নেওয়া হবেও না।
+                   তাই আলাদা রঙে, আলাদা কথায়। */
+                <Tag color={C.gold} bg={C.amberBg}>
+                  No dues — waived
+                </Tag>
+              ) : (
+                /* কোনো পেমেন্টও নেই, মওকুফও নেই */
+                <Tag color={C.red} bg={C.redBg}>
+                  No payments yet
+                </Tag>
+              )}
+            </span>
+          </div>
+          {dues.length > 0 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {dues.map((m) => (
+                <span
+                  key={m}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 6px 4px 10px", borderRadius: 99, background: C.redBg, color: C.red, fontSize: 12.5, fontWeight: 600 }}
+                >
+                  {m}
+                  {isDir(user) && (
+                    <button
+                      onClick={() => waiveDue(s.id, m)}
+                      title="Waive this month's dues"
+                      style={{ border: "none", background: "#fff", borderRadius: 99, cursor: "pointer", color: C.red, fontSize: 11.5, fontWeight: 700, padding: "2px 8px", fontFamily: "inherit" }}
+                    >
+                      Waive
+                    </button>
+                  )}
+                </span>
+              ))}
             </div>
-          ) : (
-            inf("Email", s.email)
           )}
-          {inf(
-            "Country",
-            <>
-              {s.country}
-              <StudentLocalClock s={s} />
-            </>,
+          {myPays && myPays.length > 0 && (
+            <div style={{ fontSize: 12, color: C.muted }}>
+              {myPays.length} {myPays.length === 1 ? "payment" : "payments"} verified in total
+            </div>
           )}
-          {inf("WhatsApp", s.phone ? "+" + s.phone : "—")}
-          {inf("ID", s.user)}
-          {inf("Password", s.pass)}
-          {inf("Monthly fee", `৳${bn((s.fee || 0).toLocaleString("en"))}`)}
-          <div
-            style={{
-              padding: "8px 10px",
-              background: C.cream,
-              borderRadius: 10,
-              fontSize: 13,
-            }}
-          >
-            Fee status:{" "}
-            {dues.length ? (
-              <span
-                style={{
-                  display: "inline-flex",
-                  gap: 6,
-                  flexWrap: "wrap",
-                  verticalAlign: "middle",
-                }}
-              >
-                {dues.map((m) => (
-                  <Tag key={m} color={C.red} bg={C.redBg}>
-                    Due: {m}
-                    {isDir(user) && (
-                      <button
-                        onClick={() => waiveDue(s.id, m)}
-                        title="Waive this month's dues"
-                        style={{
-                          marginLeft: 6,
-                          border: "none",
-                          background: "none",
-                          cursor: "pointer",
-                          color: "inherit",
-                          fontWeight: 800,
-                          padding: 0,
-                        }}
-                      >
-                        <Ico e="✕" />
-                      </button>
-                    )}
-                  </Tag>
-                ))}
-              </span>
-            ) : myPays === null ? (
-              <Tag color={C.muted} bg={C.cream}>
-                Viewing…
-              </Tag>
-            ) : myPays.length > 0 ? (
-              <Tag>Paid ✔ — latest {myPays[0].month_label}</Tag>
-            ) : myWaived.length > 0 ? (
-              /* মওকুফ ≠ পরিশোধিত — টাকা আসেনি, নেওয়া হবেও না।
-                 তাই আলাদা রঙে, আলাদা কথায়। */
-              <Tag color={C.gold} bg={C.amberBg}>
-                No dues — waived
-              </Tag>
-            ) : (
-              /* কোনো পেমেন্টও নেই, মওকুফও নেই */
-              <Tag color={C.red} bg={C.redBg}>
-                No payments yet
-              </Tag>
-            )}
-            {myPays && myPays.length > 0 && (
-              <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4 }}>
-                {bn(myPays.length)} payment(s) verified in total
+          {myWaived.length > 0 && (
+            <div style={{ fontSize: 12, color: "#8a5a00" }}>
+              <Ico e="🏝" /> Waived:{" "}
+              {myWaived.map((w) => w.month_label + (w.waived_reason ? ` (${w.waived_reason})` : "")).join(", ")}
+            </div>
+          )}
+        </div>
+
+        {head("📚", "What they study, who they study with")}
+        {cs.length === 0 && <div style={{ fontSize: 13, color: C.muted }}>Not enrolled in any course</div>}
+        <div style={{ display: "grid", gap: 6 }}>
+          {cs.map((c) => {
+            const tn = s.teacherName || teacherNameOf(s.teacherId) || c.teacherName || teacherNameOf(c.teacherId);
+            return (
+              <div key={c.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 12px", borderRadius: 12, border: `1px solid ${C.line}`, borderLeft: `4px solid ${c.color || C.emerald}` }}>
+                <b style={{ flex: 1, minWidth: 0, color: C.text, fontSize: 13.5 }}>{c.name}</b>
+                {tn ? (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, color: C.text }}>
+                    <Initials name={tn} size={24} tone="#64748b" /> {tn}
+                  </span>
+                ) : (
+                  <Tag color={C.gold} bg={C.amberBg}>No teacher</Tag>
+                )}
               </div>
-            )}
-            {myWaived.length > 0 && (
-              <div style={{ fontSize: 11.5, color: "#8a5a00", marginTop: 4 }}>
-                <Ico e="🏝" /> Waived:{" "}
-                {myWaived
-                  .map(
-                    (w) =>
-                      w.month_label +
-                      (w.waived_reason ? ` (${w.waived_reason})` : ""),
-                  )
-                  .join(", ")}
-              </div>
-            )}
-          </div>
+            );
+          })}
         </div>
-        <div style={{ fontWeight: 800, fontSize: 13.5, margin: "8px 0 6px" }}>
-          <Ico e="📚" /> What they study, who they study with
-        </div>
-        {cs.length === 0 && (
-          <div style={{ fontSize: 13, color: C.muted }}>
-            Not enrolled in any course
-          </div>
-        )}
-        {cs.map((c) => (
-          <div
-            key={c.id}
-            style={{
-              padding: "9px 12px",
-              borderRadius: 10,
-              background: C.greenBg,
-              marginBottom: 6,
-              fontSize: 13,
-            }}
-          >
-            <b style={{ color: c.color || C.emerald }}>{c.name}</b> · Teacher:{" "}
-            <b>{c.teacherName || teacherNameOf(c.teacherId) || "—"}</b>
-          </div>
-        ))}
-        <div style={{ fontWeight: 800, fontSize: 13.5, margin: "10px 0 6px" }}>
-          <Ico e="📅" /> How many days a week, which days, what times
-        </div>
+
+        {head("📅", "Weekly routine")}
         {routines.length === 0 && (
           <div style={{ fontSize: 13, color: C.muted }}>
             No routine created yet
+            {(s.days || []).length > 0 && <> — chosen days: <b style={{ color: C.text }}>{s.days.map((i) => DAY_BN[i]).join(", ")}</b></>}
           </div>
         )}
-        {routines.map((r) => {
-          const c = courseById(COURSES, r.courseId);
-          return (
-            <div
-              key={r.id}
-              style={{
-                padding: "9px 12px",
-                borderRadius: 10,
-                background: C.cream,
-                marginBottom: 6,
-                fontSize: 13,
-              }}
-            >
-              <b>{c.name}</b> — {bn(r.days.length)} day(s)/week:{" "}
-              <b>{r.days.map((i) => DAY_BN[i]).join(", ")}</b> · <Ico e="🕐" /> {r.time} (
-              {bn(r.dur)} min) · Teacher:{" "}
-              {userById(r.teacherId || c.teacherId).name}
-            </div>
-          );
-        })}
+        <div style={{ display: "grid", gap: 6 }}>
+          {routines.map((r) => {
+            const c = courseById(COURSES, r.courseId);
+            return (
+              <div key={r.id} style={{ padding: "10px 12px", borderRadius: 12, background: "#f7f9f8", border: `1px solid ${C.line}`, fontSize: 13, display: "grid", gap: 6 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <b style={{ color: C.text }}>{c.name}</b>
+                  <span style={chip}>
+                    <Ico e="🕐" size={13} style={{ verticalAlign: 0 }} /> {r.time} · {r.dur} min
+                  </span>
+                  <span style={{ color: C.muted, marginLeft: "auto" }}>Teacher: {userById(r.teacherId || c.teacherId).name}</span>
+                </div>
+                <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                  {r.days.map((i) => (
+                    <span key={i} style={{ padding: "3px 9px", borderRadius: 8, background: C.greenBg, color: C.emerald, fontSize: 12, fontWeight: 600 }}>
+                      {DAY_BN[i]}
+                    </span>
+                  ))}
+                  <span style={{ fontSize: 12, color: C.muted, alignSelf: "center" }}>
+                    {r.days.length} {r.days.length === 1 ? "day" : "days"} a week
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </Modal>
     );
   };
+
+  const tabs = [
+    ["all", "All", students.length],
+    ["dues", "Fees due", withDues.length],
+    ["setup", "No course / teacher", setupList.length],
+  ];
+  const grp = (icon, title, children) => (
+    <div style={{ marginTop: 14 }}>
+      <div style={{ fontWeight: 700, fontSize: 13.5, color: C.text, marginBottom: 8, display: "flex", alignItems: "center", gap: 7, paddingBottom: 6, borderBottom: `1px solid ${C.line}` }}>
+        <Ico e={icon} size={15} style={{ verticalAlign: 0, color: C.emerald }} /> {title}
+      </div>
+      {children}
+    </div>
+  );
+  const two = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 };
+
   return (
     <Section
       title="All Students"
       sub={
         isDir(user)
-          ? "Full list — only the director can edit, add or delete"
-          : "Full list — you (admin) have view-only access"
+          ? "Every student, their course, teacher, login and fees — only the director can add, edit or delete"
+          : "Every student, their course, teacher, login and fees — you (admin) have view-only access"
       }
       action={
         isDir(user) && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {students.some((s) => !s.studentId) && (
-              <Btn
-                kind="soft"
-                onClick={genStudentIds}
-                style={{ opacity: idBusy ? 0.6 : 1 }}
-              >
-                {idBusy ? "⏳ Creating…" : "🆔 Create student IDs for the rest"}
+              <Btn kind="soft" onClick={genStudentIds} style={{ opacity: idBusy ? 0.6 : 1 }}>
+                {idBusy ? "⏳ Creating…" : "🏷 Create missing student IDs"}
               </Btn>
             )}
-            <Btn
-              onClick={() =>
-                setEdit({
-                  name: "",
-                  country: "",
-                  phoneIso: "BD",
-                  phone: "",
-                  email: "",
-                  guardian: "",
-                  fee: DEFAULT_FEE,
-                  days: [],
-                  user: "",
-                  pass: genPass(),
-                  studentId: "", // খালি রাখলে সার্ভার নিজেই তৈরি করে দেবে
-                  courseId: courseList[0]?.id || "",
-                  teacherId: courseList[0]?.teacherId || "",
-                })
-              }
-            >
-              + New student
-            </Btn>
+            <Btn onClick={openNew}>➕ New student</Btn>
           </div>
         )
       }
     >
       {loading && <Loader text="Loading student list" />}
-      <Table
-        head={[
-          "Student name",
-          "Country",
-          "Login ID",
-          "Password",
-          "WhatsApp number",
-          "Details",
-          ...(isDir(user) ? ["Action"] : []),
-        ]}
-        rows={students.map((s) => [
-          <span key="n">
-            <b>{s.name}</b>
-            {s.studentId && (
-              <span
-                style={{
-                  marginLeft: 8,
-                  background: C.cream,
-                  border: `1px solid ${C.line}`,
-                  color: C.emerald,
-                  padding: "2px 8px",
-                  borderRadius: 99,
-                  fontSize: 11.5,
-                  fontWeight: 800,
-                  whiteSpace: "nowrap",
-                }}
-                title="Student ID"
-              >
-                {s.studentId}
-              </span>
-            )}
-          </span>,
-          <span key="c">
-            {s.country || "—"}
-            <StudentLocalClock s={s} />
-          </span>,
-          s.user,
-          <code
-            key="p"
-            style={{
-              background: C.cream,
-              padding: "2px 8px",
-              borderRadius: 6,
-              fontSize: 12,
-            }}
-          >
-            {s.pass}
-          </code>,
-          <span
-            key="w"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {s.phone ? "+" + s.phone : "—"}
-            {s.phone && (
-              <a
-                href={`https://wa.me/${s.phone}?text=${encodeURIComponent(waHi(s))}`}
-                target="_blank"
-                rel="noreferrer"
-                style={{ textDecoration: "none" }}
-              >
-                <span
-                  style={{
-                    background: "#25D366",
-                    color: "#fff",
-                    borderRadius: 8,
-                    padding: "3px 9px",
-                    fontSize: 11.5,
-                    fontWeight: 800,
-                  }}
-                >
-                  <Ico e="💬" /> Message
-                </span>
-              </a>
-            )}
-          </span>,
-          <Btn key="d" sm kind="ghost" onClick={() => setDetail(s)}>
-            📋 Details
-          </Btn>,
-          ...(isDir(user)
-            ? [
-                <span key="a" style={{ display: "flex", gap: 5 }}>
-                  <Btn
-                    sm
-                    kind="soft"
-                    onClick={() => {
-                      const p = splitPhone(s.phone);
-                      setEdit({
-                        id: s.id,
-                        name: s.name,
-                        country: s.country || "",
-                        timezone: s.timezone || "",
-                        tzOverride: s.tzOverride || "",
-                        phoneIso: p.iso,
-                        phone: p.local,
-                        email: s.email || "",
-                        guardian: s.guardian || "",
-                        fee: s.fee,
-                        days: s.days || [],
-                        user: s.user,
-                        pass: s.pass,
-                        studentId: s.studentId || "",
-                        // ⚠️ আগে এ দুটো ভরাই হতো না, তাই এডিট খুললে ঘর
-                        // দুটো খালি দেখাত — মনে হতো কোর্স/উস্তাদ বসানোই নেই
-                        courseId:
-                          (courseList.find((c) =>
-                            (c.studentIds || []).some(
-                              (x) => String(x) === String(s.id),
-                            ),
-                          ) || {}).id || "",
-                        teacherId: s.teacherId || "",
-                      });
-                    }}
-                  >
-                    ✏️
-                  </Btn>
-                  <Btn sm kind="danger" onClick={() => delStudent(s)}>
-                    🗑
-                  </Btn>
-                </span>,
-              ]
-            : []),
-        ])}
-      />
-      {detail && studentDetail({ s: detail })}
-      {edit && (
-        <Modal
-          title={
-            edit.id
-              ? `✏️ Edit — ${edit.name}`
-              : "+ Add new student (director only)"
-          }
-          onClose={() => setEdit(null)}
-          wide
-        >
-          <div
-            style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}
-          >
-            <div>
-              <label style={S.label}>Name</label>
-              <input
-                style={S.input}
-                value={edit.name}
-                onChange={(e) => setEdit({ ...edit, name: e.target.value })}
-              />
+
+      {!loading && students.length === 0 && (
+        <EmptyState
+          icon="👥"
+          title="No students yet"
+          text="Students added here can log in, join classes and pay fees."
+          action={isDir(user) && <Btn onClick={openNew}>➕ New student</Btn>}
+        />
+      )}
+
+      {!loading && students.length > 0 && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 14 }}>
+            <Stat
+              icon="👥"
+              label="Students"
+              value={String(students.length)}
+              note={`From ${countries.size} ${countries.size === 1 ? "country" : "countries"}`}
+              accent={C.blue}
+              onClick={() => setTab("all")}
+            />
+            <Stat
+              icon="💵"
+              label="Fees due"
+              value={String(withDues.length)}
+              note={withDues.length ? `${dueMonths} ${dueMonths === 1 ? "month" : "months"} unpaid in total` : "No one owes fees"}
+              accent={withDues.length ? C.red : C.emerald}
+              onClick={() => setTab("dues")}
+            />
+            <Stat
+              icon="⚠️"
+              label="No course / teacher"
+              value={String(setupList.length)}
+              note={setupList.length ? "Tap to see who" : "Everyone is set up"}
+              accent={setupList.length ? C.gold : C.emerald}
+              onClick={() => setTab("setup")}
+            />
+          </div>
+
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+            <div className="tqa-seg" role="tablist" aria-label="Students">
+              {tabs.map(([k, l, n]) => (
+                <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+                  {l} <span style={{ opacity: 0.7 }}>{n}</span>
+                </button>
+              ))}
             </div>
-            <div>
-              <label style={S.label}>Father's/guardian's name</label>
-              <input
-                style={S.input}
-                value={edit.guardian}
-                onChange={(e) => setEdit({ ...edit, guardian: e.target.value })}
-              />
-            </div>
-            <div style={{ gridColumn: "1 / -1" }}>
-              <label style={S.label}>
-                Student ID{" "}
-                <span style={{ fontWeight: 400, color: C.muted }}>
-                  — leave blank and it is generated automatically from name · father's name · country · serial
-                </span>
-              </label>
-              <input
-                style={S.input}
-                value={edit.studentId || ""}
-                onChange={(e) => setEdit({ ...edit, studentId: e.target.value })}
-                placeholder={edit.id ? "" : "e.g. SH-LC-US-007 (auto-generated)"}
-              />
-            </div>
-            <div>
-              <label style={S.label}>Country</label>
-              <select
-                style={S.input}
-                value={edit.country || ""}
-                onChange={(e) => setEdit({ ...edit, country: e.target.value })}
-              >
-                <option value="">— Select a country —</option>
-                {edit.country &&
-                  !COUNTRIES.some((c) => c.name === edit.country) && (
-                    <option value={edit.country}>{edit.country}</option>
-                  )}
-                {COUNTRIES.map((c) => (
-                  <option key={c.iso} value={c.name}>
-                    {c.flag} {c.name}
+            <input
+              style={{ ...S.input, flex: 1, minWidth: 180, maxWidth: 320 }}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search name, ID, guardian or phone"
+            />
+            {courseList.length > 1 && (
+              <select style={{ ...S.input, width: "auto", minWidth: 160, maxWidth: 240 }} value={courseF} onChange={(e) => setCourseF(e.target.value)}>
+                <option value="">All courses</option>
+                {courseList.map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
                   </option>
                 ))}
               </select>
-            </div>
-            {/* রুটিন ও ক্লাস শিক্ষার্থীর পোর্টালে কোন বলয়ে দেখাবে। "Auto" মানে
-                তাঁর ডিভাইস যা জানায়; এখানে বেছে দিলে সেটাই চলে, ডিভাইসের পরের
-                লগইনেও বদলায় না। */}
-            {(() => {
-              const zones = [...COMMON_ZONES, ...getCustomZones()];
+            )}
+          </div>
+
+          {shown.length === 0 && (
+            <EmptyState
+              icon={tab === "dues" && !needle && !courseF ? "✅" : "🔍"}
+              title={tab === "dues" && !needle && !courseF ? "No fees due" : tab === "setup" && !needle && !courseF ? "Everyone is set up" : "No match"}
+              text={
+                tab === "dues" && !needle && !courseF
+                  ? "Every student is up to date, Alhamdulillah."
+                  : tab === "setup" && !needle && !courseF
+                    ? "Every student has a course and a teacher."
+                    : "Try another name, ID or course."
+              }
+            />
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 330px), 1fr))", gap: 12 }}>
+            {shown.map((s) => {
+              const cs = coursesOf(s);
+              const col = cs[0]?.color || C.emerald;
+              const tn = teacherOfStudent(s);
+              const dues = s.dues || [];
+              const days = s.days || [];
               return (
+                <div key={s.id} style={{ ...S.card, padding: 0, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }}>
+                  <div style={{ height: 4, background: col }} />
+                  <div style={{ padding: 14, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, flex: 1, alignContent: "start" }}>
+                    <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                      <Initials name={s.name} size={42} tone={col} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 15.5, color: C.text, lineHeight: 1.3, overflowWrap: "anywhere" }}>{s.name}</div>
+                        <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {s.guardian ? `Guardian: ${s.guardian}` : "Guardian not added"}
+                        </div>
+                      </div>
+                      {s.studentId && (
+                        <span style={idChip} title="Student ID">
+                          {s.studentId}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {cs.length ? (
+                        cs.map((c) => (
+                          <span key={c.id} style={{ ...chip, background: (c.color || C.emerald) + "16", color: c.color || C.emerald }} title={c.name}>
+                            <Ico e="📖" size={13} style={{ verticalAlign: 0 }} /> {c.name}
+                          </span>
+                        ))
+                      ) : (
+                        <Tag color={C.red} bg={C.redBg}>
+                          ⚠️ No course
+                        </Tag>
+                      )}
+                      {tn ? (
+                        <span style={chip} title="Teacher">
+                          <Ico e="👳" size={13} style={{ verticalAlign: 0 }} /> {tn}
+                        </span>
+                      ) : (
+                        <Tag color={C.gold} bg={C.amberBg}>
+                          ⚠️ No teacher
+                        </Tag>
+                      )}
+                      {days.length > 0 && (
+                        <span style={chip} title={days.map((i) => DAY_BN[i]).join(", ")}>
+                          <Ico e="📅" size={13} style={{ verticalAlign: 0 }} /> {days.length} {days.length === 1 ? "day" : "days"}/week
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: "flex", gap: 7, alignItems: "flex-start", fontSize: 13, color: C.text }}>
+                      <Ico e="🌍" size={14} style={{ verticalAlign: 0, color: C.muted, marginTop: 2, flexShrink: 0 }} />
+                      <div style={{ minWidth: 0 }}>
+                        {s.country || <span style={{ color: C.muted }}>Country not added</span>}
+                        <StudentLocalClock s={s} />
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "7px 8px 7px 10px", borderRadius: 10, background: "#f6f8f7", border: `1px solid ${C.line}`, fontSize: 12.5, minWidth: 0 }}>
+                      <Ico e="🔑" size={14} style={{ verticalAlign: 0, color: C.muted, flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0, display: "flex", gap: "2px 12px", flexWrap: "wrap" }}>
+                        <span>
+                          <span style={{ color: C.muted }}>ID </span>
+                          <span style={mono}>{s.user}</span>
+                        </span>
+                        <span>
+                          <span style={{ color: C.muted }}>Password </span>
+                          <span style={mono}>{s.pass}</span>
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => copyLogin(s)}
+                        title="Copy ID and password"
+                        aria-label={`Copy ${s.name}'s login`}
+                        style={{ border: `1px solid ${C.line}`, background: "#fff", borderRadius: 8, cursor: "pointer", color: C.emerald, padding: "4px 7px", display: "grid", placeItems: "center", flexShrink: 0 }}
+                      >
+                        <Ico e="📋" size={14} style={{ verticalAlign: 0 }} />
+                      </button>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+                      <span style={{ color: C.muted }}>Fee</span>
+                      <b style={{ color: C.text }}>{money(s.fee, s.feeCurrency)}</b>
+                      <span style={{ color: C.muted }}>/ month</span>
+                      {dues.length > 0 && (
+                        <span style={{ marginLeft: "auto" }} title={dues.join(", ")}>
+                          <Tag color={C.red} bg={C.redBg}>
+                            {dues.length} {dues.length === 1 ? "month" : "months"} due
+                          </Tag>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, padding: "10px 14px", borderTop: `1px solid ${C.line}`, background: "#fafcfb", flexWrap: "wrap" }}>
+                    {waLink(s)}
+                    <Btn sm kind="ghost" onClick={() => setDetail(s)} style={{ flex: 1, justifyContent: "center" }}>
+                      📋 Details
+                    </Btn>
+                    {isDir(user) && (
+                      <>
+                        <Btn sm kind="soft" onClick={() => openEdit(s)}>
+                          ✏️ Edit
+                        </Btn>
+                        <Btn sm kind="danger" title={`Delete ${s.name}`} onClick={() => delStudent(s)} style={{ padding: "6px 10px" }}>
+                          🗑
+                        </Btn>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {detail && studentDetail({ s: detail })}
+      {edit && (
+        <Modal title={edit.id ? `✏️ Edit — ${edit.name}` : "➕ New student"} onClose={() => setEdit(null)} wide>
+          {grp(
+            "👤",
+            "Student",
+            <div style={two}>
+              <div>
+                <label style={S.label}>Name</label>
+                <input style={S.input} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+              </div>
+              <div>
+                <label style={S.label}>Father's/guardian's name</label>
+                <input style={S.input} value={edit.guardian} onChange={(e) => setEdit({ ...edit, guardian: e.target.value })} />
+              </div>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <label style={S.label}>
+                  Student ID{" "}
+                  <span style={{ fontWeight: 400, color: C.muted }}>— leave blank and it is made from name · father's name · country · serial</span>
+                </label>
+                <input
+                  style={S.input}
+                  value={edit.studentId || ""}
+                  onChange={(e) => setEdit({ ...edit, studentId: e.target.value })}
+                  placeholder={edit.id ? "" : "e.g. SH-LC-US-007 (made automatically)"}
+                />
+              </div>
+            </div>,
+          )}
+
+          {grp(
+            "🌍",
+            "Where they live & contact",
+            <div style={two}>
+              <div>
+                <label style={S.label}>Country</label>
+                <select style={S.input} value={edit.country || ""} onChange={(e) => setEdit({ ...edit, country: e.target.value })}>
+                  <option value="">— Select a country —</option>
+                  {edit.country && !COUNTRIES.some((c) => c.name === edit.country) && <option value={edit.country}>{edit.country}</option>}
+                  {COUNTRIES.map((c) => (
+                    <option key={c.iso} value={c.name}>
+                      {c.flag} {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {/* রুটিন ও ক্লাস শিক্ষার্থীর পোর্টালে কোন বলয়ে দেখাবে। "Auto" মানে
+                  তাঁর ডিভাইস যা জানায়; এখানে বেছে দিলে সেটাই চলে, ডিভাইসের পরের
+                  লগইনেও বদলায় না। */}
+              {(() => {
+                const zones = [...COMMON_ZONES, ...getCustomZones()];
+                return (
+                  <div>
+                    <label style={S.label}>Timezone (class times in their portal)</label>
+                    <select style={S.input} value={edit.tzOverride || ""} onChange={(e) => setEdit({ ...edit, tzOverride: e.target.value })}>
+                      <option value="">
+                        Auto from their device
+                        {edit.timezone ? ` — now ${zoneCity(edit.timezone)}` : " — not reported yet"}
+                      </option>
+                      {edit.tzOverride && !zones.some((z) => z.zone === edit.tzOverride) && <option value={edit.tzOverride}>{edit.tzOverride}</option>}
+                      {zones.map((z) => (
+                        <option key={z.zone} value={z.zone}>
+                          {z.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
+              <div>
+                <label style={S.label}>WhatsApp number</label>
+                {/* দেশ বেছে নিলে কোড বসে; পাশে শুধু নম্বর — দুটো আলাদা, মিশে যায় না */}
+                <div style={{ display: "flex", gap: 6 }}>
+                  <select style={{ ...S.input, width: 118, flexShrink: 0 }} value={edit.phoneIso || ""} onChange={(e) => setEdit({ ...edit, phoneIso: e.target.value })} aria-label="Country code">
+                    <option value="">Code</option>
+                    {COUNTRIES.map((c) => (
+                      <option key={c.iso} value={c.iso}>
+                        {c.flag} {c.dial} {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    style={{ ...S.input, flex: 1, minWidth: 0 }}
+                    type="tel"
+                    value={edit.phone}
+                    onChange={(e) => setEdit({ ...edit, phone: e.target.value })}
+                    placeholder="Number, e.g. 1712345678"
+                  />
+                </div>
+                <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4 }}>
+                  Full number: <b style={{ color: C.emerald }}>+{joinPhone(edit.phoneIso, edit.phone) || "—"}</b>
+                </div>
+              </div>
+              <div>
+                <label style={S.label}>Email</label>
+                <input style={S.input} value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} />
+              </div>
+            </div>,
+          )}
+
+          {grp(
+            "📚",
+            "Class",
+            <>
+              {/* ⚠️ আগে এখানে শর্ত ছিল {!edit.id && …} — অর্থাৎ কোর্স ও উস্তাদের
+                  ঘর দুটো কেবল নতুন স্টুডেন্ট তৈরির সময় দেখাত। পুরনো কারও
+                  এডিটে ঘর দুটো একেবারে লুকানো থাকত, তাই একবার বসিয়ে দিলে আর
+                  দেখাও যেত না, বদলানোও যেত না। এখন সবসময় দেখায়। */}
+              <div style={two}>
                 <div>
-                  <label style={S.label}>Timezone (class times in their portal)</label>
+                  <label style={S.label}>What they study (course)</label>
                   <select
                     style={S.input}
-                    value={edit.tzOverride || ""}
-                    onChange={(e) => setEdit({ ...edit, tzOverride: e.target.value })}
+                    value={edit.courseId || ""}
+                    onChange={(e) => {
+                      const cid = e.target.value;
+                      const c = courseList.find((x) => String(x.id) === String(cid));
+                      // কোর্স বাছলে উস্তাদ অটো বসে — কিন্তু কেবল তখনই, যখন
+                      // শিক্ষার্থীর নিজের কোনো উস্তাদ এখনো বসানো হয়নি।
+                      // আগে শর্তহীনভাবে বসত, ফলে কোর্স বদলাতে গেলেই
+                      // পরিচালকের বসানো উস্তাদ চাপা পড়ে যেত।
+                      setEdit({ ...edit, courseId: cid, teacherId: edit.teacherId || c?.teacherId || "" });
+                    }}
                   >
-                    <option value="">
-                      Auto from their device
-                      {edit.timezone ? ` — now ${zoneCity(edit.timezone)}` : " — not reported yet"}
-                    </option>
-                    {edit.tzOverride && !zones.some((z) => z.zone === edit.tzOverride) && (
-                      <option value={edit.tzOverride}>{edit.tzOverride}</option>
-                    )}
-                    {zones.map((z) => (
-                      <option key={z.zone} value={z.zone}>
-                        {z.label}
+                    <option value="">— Select a course —</option>
+                    {courseList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {edit.id &&
+                    (() => {
+                      const others = courseList.filter(
+                        (c) => (c.studentIds || []).some((x) => String(x) === String(edit.id)) && String(c.id) !== String(edit.origCourseId),
+                      );
+                      return others.length ? (
+                        <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>
+                          Also in <b style={{ color: C.text }}>{others.map((c) => c.name).join(", ")}</b>. Changing the course here moves them out of every other course.
+                        </div>
+                      ) : null;
+                    })()}
+                </div>
+                <div>
+                  <label style={S.label}>
+                    Who they study with (teacher)
+                    <span style={{ color: C.muted, fontWeight: 400 }}> — for this student only</span>
+                  </label>
+                  <select style={S.input} value={edit.teacherId || ""} onChange={(e) => setEdit({ ...edit, teacherId: e.target.value })}>
+                    <option value="">— Select a teacher —</option>
+                    {teachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                        {t.sub ? ` (${t.sub})` : ""}
                       </option>
                     ))}
                   </select>
                 </div>
-              );
-            })()}
-            <div>
-              <label style={S.label}>WhatsApp number</label>
-              {/* দেশ বেছে নিলে কোড বসে; পাশে শুধু নম্বর — দুটো আলাদা, মিশে যায় না */}
-              <select
-                style={S.input}
-                value={edit.phoneIso || ""}
-                onChange={(e) => setEdit({ ...edit, phoneIso: e.target.value })}
-              >
-                <option value="">— Choose code / country —</option>
-                {COUNTRIES.map((c) => (
-                  <option key={c.iso} value={c.iso}>
-                    {c.flag} {c.name} ({c.dial})
-                  </option>
-                ))}
-              </select>
-              <input
-                style={{ ...S.input, marginTop: 6 }}
-                type="tel"
-                value={edit.phone}
-                onChange={(e) => setEdit({ ...edit, phone: e.target.value })}
-                placeholder="Number (without code, e.g. 1712345678)"
-              />
-              <div style={{ fontSize: 11.5, color: C.muted, marginTop: 4 }}>
-                Full number:{" "}
-                <b style={{ color: C.emerald }}>
-                  +{joinPhone(edit.phoneIso, edit.phone) || "—"}
-                </b>
               </div>
-            </div>
-            <div>
-              <label style={S.label}>Email</label>
-              <input
-                style={S.input}
-                value={edit.email}
-                onChange={(e) => setEdit({ ...edit, email: e.target.value })}
-              />
-            </div>
-            <div>
-              <label style={S.label}>Monthly fee (৳)</label>
-              <input
-                type="number"
-                style={S.input}
-                value={edit.fee}
-                onChange={(e) => setEdit({ ...edit, fee: e.target.value })}
-              />
-            </div>
-            <div>
-              <label style={S.label}>Login ID</label>
-              <input
-                style={S.input}
-                value={edit.user}
-                onChange={(e) => setEdit({ ...edit, user: e.target.value })}
-              />
-            </div>
-            <div>
-              <label style={S.label}>Password</label>
-              <div style={{ display: "flex", gap: 6 }}>
-                <input
-                  style={{ ...S.input, flex: 1 }}
-                  value={edit.pass}
-                  onChange={(e) => setEdit({ ...edit, pass: e.target.value })}
-                />
-                <Btn
-                  kind="soft"
-                  sm
-                  onClick={() => setEdit({ ...edit, pass: genPass() })}
-                >
-                  🎲
-                </Btn>
-              </div>
-            </div>
-          </div>
-          {/* সপ্তাহে কোন কোন বার পড়বে — দিন-সংখ্যা ফি ও রুটিনে ব্যবহৃত */}
-          <div style={{ marginTop: 10 }}>
-            <label style={S.label}>
-              Which days of the week ({bn((edit.days || []).length)} day(s))
-            </label>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {WEEK_ORDER.map((wd) => {
-                const on = (edit.days || []).includes(wd);
-                return (
-                  <button
-                    key={wd}
-                    type="button"
-                    onClick={() =>
-                      setEdit({
-                        ...edit,
-                        days: on
-                          ? (edit.days || []).filter((d) => d !== wd)
-                          : [...(edit.days || []), wd],
-                      })
-                    }
-                    style={{
-                      padding: "8px 12px",
-                      borderRadius: 99,
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                      fontWeight: 700,
-                      fontSize: 12.5,
-                      border: `2px solid ${on ? C.emerald : C.line}`,
-                      background: on ? C.greenBg : "#fff",
-                      color: on ? C.emerald : C.text,
-                    }}
-                  >
-                    {DAY_BN[wd]}
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ fontSize: 11.5, color: C.muted, marginTop: 5 }}>
-              <Ico e="💡" /> Useful for setting fees by number of days and for building the routine.
-            </div>
-          </div>
-          {/* ⚠️ আগে এখানে শর্ত ছিল {!edit.id && …} — অর্থাৎ কোর্স ও উস্তাদের
-              ঘর দুটো কেবল নতুন স্টুডেন্ট তৈরির সময় দেখাত। পুরনো কারও
-              এডিটে ঘর দুটো একেবারে লুকানো থাকত, তাই একবার বসিয়ে দিলে আর
-              দেখাও যেত না, বদলানোও যেত না। এখন সবসময় দেখায়। */}
-          <div
-            style={{
-              marginTop: 10,
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: 10,
-            }}
-          >
-              <div>
-                <label style={S.label}><Ico e="📚" /> What they study (course)</label>
-                <select
-                  style={S.input}
-                  value={edit.courseId || ""}
-                  onChange={(e) => {
-                    const cid = e.target.value;
-                    const c = courseList.find(
-                      (x) => String(x.id) === String(cid),
-                    );
-                    // কোর্স বাছলে উস্তাদ অটো বসে — কিন্তু কেবল তখনই, যখন
-                    // শিক্ষার্থীর নিজের কোনো উস্তাদ এখনো বসানো হয়নি।
-                    // আগে শর্তহীনভাবে বসত, ফলে কোর্স বদলাতে গেলেই
-                    // পরিচালকের বসানো উস্তাদ চাপা পড়ে যেত।
-                    setEdit({
-                      ...edit,
-                      courseId: cid,
-                      teacherId: edit.teacherId || c?.teacherId || "",
-                    });
+              {/* ⚠️ কোর্স বদলালেও শিক্ষার্থীর নিজস্ব উস্তাদ নিজে থেকে বদলায়
+                  না (ইচ্ছাকৃত — এক কোর্সে একাধিক উস্তাদ থাকতে পারেন)। কিন্তু
+                  নতুন কোর্সের সাথে এই উস্তাদের কোনো সম্পর্ক না থাকলে তিনি
+                  শিক্ষার্থীকে নিজের তালিকায় দেখতেই পাবেন না — সেটাই এখানে
+                  আগেভাগে জানিয়ে দেওয়া হয়। */}
+              {edit.courseId && edit.teacherId && !teacherLinkedToCourse(edit.courseId, edit.teacherId) && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "8px 10px",
+                    borderRadius: 10,
+                    background: C.amberBg,
+                    border: `1px solid ${C.goldL}`,
+                    fontSize: 12,
+                    lineHeight: 1.6,
+                    color: "#8a5a00",
                   }}
                 >
-                  <option value="">— Select a course —</option>
-                  {courseList.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <Ico e="⚠" /> This teacher is not linked to the selected course. If you save it this way,{" "}
+                  <b>they will see this student in their own list</b> (because the student studies with them), but{" "}
+                  <b>other teachers of the course will not</b>. That is fine if it is intentional.
+                </div>
+              )}
+              {/* সপ্তাহে কোন কোন বার পড়বে — দিন-সংখ্যা ফি ও রুটিনে ব্যবহৃত */}
+              <div style={{ marginTop: 10 }}>
+                <label style={S.label}>
+                  Which days of the week ({(edit.days || []).length} {(edit.days || []).length === 1 ? "day" : "days"})
+                </label>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {WEEK_ORDER.map((wd) => {
+                    const on = (edit.days || []).includes(wd);
+                    return (
+                      <button
+                        key={wd}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() =>
+                          setEdit({
+                            ...edit,
+                            days: on ? (edit.days || []).filter((d) => d !== wd) : [...(edit.days || []), wd],
+                          })
+                        }
+                        style={{
+                          padding: "7px 12px",
+                          borderRadius: 99,
+                          cursor: "pointer",
+                          fontFamily: "inherit",
+                          fontWeight: 600,
+                          fontSize: 12.5,
+                          border: `1px solid ${on ? C.emerald : C.line}`,
+                          background: on ? C.emerald : "#fff",
+                          color: on ? "#fff" : C.text,
+                        }}
+                      >
+                        {DAY_BN[wd]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 11.5, color: C.muted, marginTop: 5 }}>
+                  <Ico e="💡" /> Used for fees by number of days and for building the routine.
+                </div>
+              </div>
+            </>,
+          )}
+
+          {grp(
+            "🔑",
+            "Fee & login",
+            <div style={two}>
+              <div>
+                <label style={S.label}>Monthly fee</label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <div className="tqa-seg" role="tablist" aria-label="Currency" style={{ display: "flex", flexShrink: 0 }}>
+                    {[["BDT", "৳ BDT"], ["USD", "$ USD"]].map(([k, l]) => (
+                      <button key={k} type="button" className={(edit.feeCurrency || "BDT") === k ? "on" : ""} onClick={() => setEdit({ ...edit, feeCurrency: k })}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                  <input type="number" style={{ ...S.input, flex: 1, minWidth: 0 }} value={edit.fee} onChange={(e) => setEdit({ ...edit, fee: e.target.value })} />
+                </div>
               </div>
               <div>
-                <label style={S.label}>
-                  <Ico e="👳" /> Who they study with (teacher)
-                  <span
-                    style={{ color: C.muted, fontWeight: 600, fontSize: 11.5 }}
-                  >
-                    {" "}
-                    — for this student only
-                  </span>
-                </label>
-                <select
-                  style={S.input}
-                  value={edit.teacherId || ""}
-                  onChange={(e) =>
-                    setEdit({ ...edit, teacherId: e.target.value })
-                  }
-                >
-                  <option value="">— Select a teacher —</option>
-                  {teachers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                      {t.sub ? ` (${t.sub})` : ""}
-                    </option>
-                  ))}
-                </select>
-                {/* ⚠️ কোর্স বদলালেও শিক্ষার্থীর নিজস্ব উস্তাদ নিজে থেকে বদলায়
-                    না (ইচ্ছাকৃত — এক কোর্সে একাধিক উস্তাদ থাকতে পারেন)। কিন্তু
-                    নতুন কোর্সের সাথে এই উস্তাদের কোনো সম্পর্ক না থাকলে তিনি
-                    শিক্ষার্থীকে নিজের তালিকায় দেখতেই পাবেন না — সেটাই এখানে
-                    আগেভাগে জানিয়ে দেওয়া হয়। */}
-                {edit.courseId &&
-                  edit.teacherId &&
-                  !teacherLinkedToCourse(edit.courseId, edit.teacherId) && (
-                    <div
-                      style={{
-                        marginTop: 6,
-                        padding: "7px 9px",
-                        borderRadius: 8,
-                        background: C.amberBg,
-                        border: `1px solid ${C.goldL}`,
-                        fontSize: 11.5,
-                        lineHeight: 1.6,
-                        color: "#8a5a00",
-                      }}
-                    >
-                      <Ico e="⚠" /> This teacher is not linked to the selected course. If you save it this way, <b>they will see this student in their own list</b> (because the student studies with them), but{" "}
-                      <b>Other teachers of the course will not see it</b>. That is fine if it is intentional.
-                    </div>
-                  )}
+                <label style={S.label}>Login ID</label>
+                <input style={S.input} value={edit.user} onChange={(e) => setEdit({ ...edit, user: e.target.value })} />
               </div>
-          </div>
-          <Btn
-            style={{
-              marginTop: 16,
-              width: "100%",
-              justifyContent: "center",
-              opacity: saving ? 0.7 : 1,
-            }}
-            onClick={saveEdit}
-          >
-            {saving
-              ? "Saving…"
-              : edit.id
-                ? "✏️ Save"
-                : "+ Add"}
+              <div>
+                <label style={S.label}>Password</label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input style={{ ...S.input, flex: 1, minWidth: 0 }} value={edit.pass} onChange={(e) => setEdit({ ...edit, pass: e.target.value })} />
+                  <Btn kind="soft" sm title="Make a new password" onClick={() => setEdit({ ...edit, pass: genPass() })}>
+                    🎲
+                  </Btn>
+                </div>
+              </div>
+            </div>,
+          )}
+
+          <Btn style={{ marginTop: 18, width: "100%", justifyContent: "center", opacity: saving ? 0.7 : 1 }} disabled={saving} onClick={saveEdit}>
+            {saving ? "Saving…" : edit.id ? "💾 Save changes" : "➕ Add student"}
           </Btn>
         </Modal>
       )}
