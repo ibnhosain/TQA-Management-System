@@ -27413,209 +27413,448 @@ const PRAYER_OPTIONS = [
   { v: "missed", label: "Missed" },
 ];
 
+// যন্ত্রের নিজের তারিখ (YYYY-MM-DD)। ⚠️ toISOString() নয় — সেটা UTC দেয়, ফলে
+// বাংলাদেশে রাত ১২টা থেকে সকাল ৬টা পর্যন্ত "আজ" গতকাল দেখাত।
+const localISO = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const AMAL_OPT_COLOR = { jamaat: C.emerald, alone: "#2e6fa3", qaza: C.gold, missed: C.red };
+
 function AmalView({ user }) {
   const isStaff = user?.role !== "student";
+  const canManage = user?.role === "director" || user?.role === "admin";
+  const today = localISO();
+  const minDay = localISO(new Date(Date.now() - 7 * 86400000));
+  const [students, setStudents] = useState([]); // পরিচালক/এডমিন: কার আমল দেখবেন
+  const [stuId, setStuId] = useState("");
   const [items, setItems] = useState([]);
   const [weekData, setWeekData] = useState([]);
-  const [selDate, setSelDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [values, setValues] = useState({});   // {item_id: value}
+  const [selDate, setSelDate] = useState(today);
+  const [values, setValues] = useState({}); // {item_id: value}
+  const [saved, setSaved] = useState({}); // সার্ভারে যা আছে — না-সেভ করা বদল বুঝতে
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [adminItems, setAdminItems] = useState(false); // এডমিন আইটেম ম্যানেজ
-  const [newItemName, setNewItemName] = useState("");
-  const [newItemKind, setNewItemKind] = useState("check");
+  const [manage, setManage] = useState(false);
+  const [allItems, setAllItems] = useState([]);
+  const [newName, setNewName] = useState("");
+  const [newKind, setNewKind] = useState("check");
 
-  const notice = (t) => { setMsg(t); setTimeout(() => setMsg(""), 3000); };
-
-  const today = new Date().toISOString().slice(0, 10);
-  const editable = !isStaff && selDate >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10) && selDate <= today;
+  /* ⚠️ পরিচালক/এডমিনের নিজের আমল নেই — সার্ভার তাঁদের কাছে শিক্ষার্থী চায়।
+     আগে এখানে "আমার আমল" চাওয়া হতো, ভুল ফেরত আসত, আর পাতা ০% ও ফাঁকা থাকত। */
+  useEffect(() => {
+    if (!isStaff) return;
+    api
+      .allStudents()
+      .then((d) => {
+        const l = (d || []).slice().sort((a, b) => String(a.name || a.name_bn || "").localeCompare(String(b.name || b.name_bn || "")));
+        setStudents(l);
+        if (l[0]) setStuId(String(l[0].id));
+        else setLoading(false);
+      })
+      .catch((e) => {
+        setErr(e?.data?.error || e?.message || "Could not load students");
+        setLoading(false);
+      });
+  }, [isStaff]);
 
   const loadDay = async (date) => {
+    if (isStaff && !stuId) return;
     setLoading(true);
+    setErr("");
     try {
-      const res = await api.amalDayMe(date);
-      setItems(res.items || []);
+      const res = isStaff ? await api.amalDay(stuId, date) : await api.amalDayMe(date);
+      const its = res.items || [];
       const vals = {};
-      (res.items || []).forEach(it => { vals[it.id] = it.value; });
+      its.forEach((it) => (vals[it.id] = it.value));
+      setItems(its);
       setValues(vals);
-    } catch { }
+      setSaved(vals);
+    } catch (e) {
+      setItems([]);
+      setErr(e?.data?.error || e?.message || "Could not load this day");
+    }
     setLoading(false);
   };
-
   const loadWeek = async () => {
-    try { setWeekData(await api.amalWeek()); } catch { }
+    if (isStaff && !stuId) return;
+    try {
+      setWeekData((await api.amalWeek(isStaff ? stuId : undefined)) || []);
+    } catch {
+      setWeekData([]);
+    }
   };
+  useEffect(() => {
+    loadDay(selDate);
+  }, [selDate, stuId]); // eslint-disable-line
+  useEffect(() => {
+    loadWeek();
+  }, [stuId]); // eslint-disable-line
+  const loadItems = () =>
+    api
+      .amalItems()
+      .then((d) => setAllItems(d || []))
+      .catch(() => {});
+  useEffect(() => {
+    if (manage) loadItems();
+  }, [manage]);
 
-  useEffect(() => { loadDay(selDate); }, [selDate]);
-  useEffect(() => { loadWeek(); }, []);
-
+  const editable = !isStaff && selDate >= minDay && selDate <= today;
+  const dirty = items.some((it) => values[it.id] !== saved[it.id]);
   const totalMax = items.length || 1;
   const score = items.reduce((s, it) => s + (AMAL_SCORE[values[it.id]] ?? 0), 0);
-  const pct = Math.round(100 * score / totalMax);
+  const pct = items.length ? Math.round((100 * score) / totalMax) : 0;
+  const prayers = items.filter((it) => it.kind === "prayer");
+  const checks = items.filter((it) => it.kind !== "prayer");
+  const count = (v) => prayers.filter((it) => values[it.id] === v).length;
+  const doneN = checks.filter((it) => values[it.id] === "done").length;
+
+  // ৭ দিনের ফিতা — সার্ভারের দেওয়া তারিখই (না এলে যন্ত্রের গত ৭ দিন)
+  const days = weekData.length
+    ? weekData.map((w) => w.date)
+    : Array.from({ length: 7 }, (_, i) => localISO(new Date(Date.now() - (6 - i) * 86400000)));
+  const dayName = (d, opt) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", opt);
+  const pickDay = (d) => {
+    if (d === selDate) return;
+    if (dirty) askConfirm("You have changes that are not saved. Leave this day without saving?", () => setSelDate(d));
+    else setSelDate(d);
+  };
 
   const save = async () => {
-    if (!editable) return;
+    if (!editable || !dirty) return;
     setSaving(true);
     try {
       await api.saveAmalDay(null, selDate, values);
-      await loadWeek();
-      notice("✔ Saved");
-    } catch { notice("Could not save"); }
+      setSaved(values);
+      loadWeek();
+      notice("✔ Saved, Alhamdulillah");
+    } catch (e) {
+      notice(e?.data?.error || e?.message || "Could not save");
+    }
     setSaving(false);
   };
 
-  // এডমিন: আইটেম যোগ
+  // পরিচালক/এডমিন: আইটেম
   const addItem = async () => {
-    if (!newItemName.trim()) return;
+    if (!newName.trim()) return notice("Please write the item's name.");
     try {
-      await api.saveAmalItem({ name: newItemName.trim(), kind: newItemKind, order: items.length + 1 });
-      setNewItemName(""); await loadDay(selDate); notice("✔ Added");
-    } catch { notice("Could not add"); }
+      await api.saveAmalItem({ name: newName.trim(), kind: newKind, order: allItems.length + 1 });
+      setNewName("");
+      await loadItems();
+      loadDay(selDate);
+      notice("✔ Added");
+    } catch (e) {
+      notice(e?.data?.error || e?.message || "Could not add");
+    }
   };
-
-  const delItem = async (id) => {
-    if (!window.confirm("Delete this item?")) return;
-    try { await api.deleteAmalItem(id); await loadDay(selDate); } catch { notice("Could not delete"); }
+  const toggleItem = async (it) => {
+    try {
+      await api.saveAmalItem({ is_active: !it.is_active }, it.id);
+      await loadItems();
+      loadDay(selDate);
+      loadWeek();
+    } catch (e) {
+      notice(e?.data?.error || e?.message || "Could not change");
+    }
   };
+  const delItem = (it) =>
+    askConfirm(`Delete "${it.name}"? Every student's past records for it will be deleted too. To keep the records, hide it instead.`, async () => {
+      try {
+        await api.deleteAmalItem(it.id);
+        await loadItems();
+        loadDay(selDate);
+        loadWeek();
+      } catch (e) {
+        notice(e?.data?.error || e?.message || "Could not delete");
+      }
+    });
 
-  // ৭-দিনের ডেট লেবেল
-  const BN_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const weekDays = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(Date.now() - (6 - i) * 86400000);
-    return d.toISOString().slice(0, 10);
-  });
+  const R = 46;
+  const ring = (
+    <div style={{ position: "relative", width: 116, height: 116, flexShrink: 0 }}>
+      <svg width="116" height="116" style={{ transform: "rotate(-90deg)" }} aria-hidden="true">
+        <circle cx="58" cy="58" r={R} fill="none" stroke="#e8f0eb" strokeWidth="10" />
+        <circle
+          cx="58"
+          cy="58"
+          r={R}
+          fill="none"
+          stroke={pct >= 80 ? C.emerald : pct >= 50 ? C.gold : C.red}
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={Math.PI * 2 * R}
+          strokeDashoffset={Math.PI * 2 * R * (1 - pct / 100)}
+          style={{ transition: "stroke-dashoffset .5s, stroke .3s" }}
+        />
+      </svg>
+      <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", alignContent: "center" }}>
+        <span style={{ fontSize: 24, fontWeight: 700, color: C.text, lineHeight: 1 }}>{pct}%</span>
+        <span style={{ fontSize: 11.5, color: C.muted, marginTop: 3 }}>
+          {Number.isInteger(score) ? score : score.toFixed(1)} of {items.length}
+        </span>
+      </div>
+    </div>
+  );
+  const stu = students.find((s) => String(s.id) === String(stuId));
 
   return (
-    <div style={{ maxWidth: 520, margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>Daily Amal</h2>
-        {(user?.role === "director" || user?.role === "admin") && (
-          <Btn sm kind="soft" onClick={() => setAdminItems(!adminItems)}>⚙ Items</Btn>
-        )}
-      </div>
-      {msg && <div style={{ background: "#e6f4ea", padding: "8px 12px", borderRadius: 8, marginBottom: 12, color: "#1a5c3a" }}>{msg}</div>}
-
-      {/* গোলাকার প্রগ্রেস রিং */}
-      <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
-        <div style={{ position: "relative", width: 110, height: 110 }}>
-          <svg width="110" height="110" style={{ transform: "rotate(-90deg)" }}>
-            <circle cx="55" cy="55" r="45" fill="none" stroke="#e8f0eb" strokeWidth="10" />
-            <circle cx="55" cy="55" r="45" fill="none" stroke="#1a5c3a" strokeWidth="10"
-              strokeDasharray={`${Math.PI * 2 * 45}`}
-              strokeDashoffset={`${Math.PI * 2 * 45 * (1 - pct / 100)}`}
-              style={{ transition: "stroke-dashoffset .5s" }} />
-          </svg>
-          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-            <span style={{ fontSize: 22, fontWeight: 700, color: "#1a5c3a" }}>{pct}%</span>
-            <span style={{ fontSize: 11, color: "#6b7c73" }}>{score.toFixed(1)}/{totalMax}</span>
+    <Section
+      title="Daily Amal"
+      sub={
+        isStaff
+          ? "Each student's prayers and good deeds for the last 7 days"
+          : "Mark your prayers and good deeds — today and the last 7 days can be saved"
+      }
+      action={
+        canManage && (
+          <Btn kind="soft" onClick={() => setManage(!manage)}>
+            {manage ? "✓ Done" : "⚙ Manage items"}
+          </Btn>
+        )
+      }
+    >
+      {canManage && manage && (
+        <div style={{ ...S.card, padding: 16, marginBottom: 14 }}>
+          <div style={{ fontWeight: 700, fontSize: 14.5, color: C.text, marginBottom: 4 }}>Amal items</div>
+          <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 10 }}>
+            Every student sees these items. A hidden item keeps its past records; a deleted one loses them.
+          </div>
+          <div style={{ display: "grid", gap: 6 }}>
+            {allItems.length === 0 && <div style={{ fontSize: 13, color: C.muted }}>No items yet — add the first one below.</div>}
+            {allItems.map((it) => (
+              <div
+                key={it.id}
+                style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 12px", borderRadius: 12, border: `1px solid ${C.line}`, opacity: it.is_active ? 1 : 0.6 }}
+              >
+                <Ico e={it.kind === "prayer" ? "🕌" : "✅"} size={16} style={{ verticalAlign: 0, color: C.emerald }} />
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600, color: C.text }}>{it.name}</span>
+                <Tag color={C.muted} bg="#f1f5f3">
+                  {it.kind === "prayer" ? "Prayer" : "Yes / no"}
+                </Tag>
+                {!it.is_active && (
+                  <Tag color={C.gold} bg={C.amberBg}>
+                    Hidden
+                  </Tag>
+                )}
+                <Btn sm kind="ghost" onClick={() => toggleItem(it)}>
+                  {it.is_active ? "🙈 Hide" : "👁 Show"}
+                </Btn>
+                <Btn sm kind="danger" title={`Delete ${it.name}`} onClick={() => delItem(it)} style={{ padding: "6px 10px" }}>
+                  🗑
+                </Btn>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+            <input
+              style={{ ...S.input, flex: 1, minWidth: 180 }}
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addItem()}
+              placeholder="New item, e.g. Read Quran for 10 minutes"
+            />
+            <div className="tqa-seg" role="tablist" aria-label="Kind" style={{ display: "flex" }}>
+              {[
+                ["check", "Yes / no"],
+                ["prayer", "Prayer"],
+              ].map(([k, l]) => (
+                <button key={k} type="button" className={newKind === k ? "on" : ""} onClick={() => setNewKind(k)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <Btn onClick={addItem}>➕ Add</Btn>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* ৭-দিনের স্ট্রিপ */}
-      <div style={{ display: "flex", gap: 6, marginBottom: 18, overflowX: "auto", paddingBottom: 4 }}>
-        {weekDays.map(d => {
-          const wd = weekData.find(w => w.date === d);
-          const p = wd?.pct ?? 0;
-          return (
-            <div key={d} onClick={() => setSelDate(d)}
-              style={{ flex: "0 0 44px", textAlign: "center", cursor: "pointer",
-                borderRadius: 10, padding: "6px 4px",
-                background: selDate === d ? "#1a5c3a" : "#f0f4f1",
-                color: selDate === d ? "#fff" : "#2d5438",
-                border: selDate === d ? "none" : "1px solid #d0ddd5" }}>
-              <div style={{ fontSize: 11 }}>{BN_DAYS[new Date(d + "T12:00:00").getDay()]}</div>
-              <div style={{ fontSize: 15, fontWeight: 700 }}>{p}%</div>
-              <div style={{ height: 4, borderRadius: 2, margin: "2px 4px 0",
-                background: selDate === d ? "rgba(255,255,255,.5)" : "#c8ddd0" }}>
-                <div style={{ width: `${p}%`, height: "100%", background: selDate === d ? "#fff" : "#1a5c3a", borderRadius: 2 }} />
+      {isStaff && (
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+          {stu && <Initials name={stu.name || stu.name_bn} size={40} tone="#2e6fa3" />}
+          <select style={{ ...S.input, width: "auto", minWidth: 220, maxWidth: 360 }} value={stuId} onChange={(e) => setStuId(e.target.value)} aria-label="Student">
+            {students.length === 0 && <option value="">No students</option>}
+            {students.map((s) => (
+              <option key={s.id} value={String(s.id)}>
+                {s.name || s.name_bn}
+                {s.student_id ? ` · ${s.student_id}` : ""}
+              </option>
+            ))}
+          </select>
+          <span style={{ fontSize: 12.5, color: C.muted }}>View only — students mark their own amal</span>
+        </div>
+      )}
+
+      {isStaff && !loading && students.length === 0 && !err && (
+        <EmptyState icon="👥" title="No students yet" text="Once students are added, their daily amal shows here." />
+      )}
+
+      {err && (
+        <div style={{ padding: "10px 14px", borderRadius: 12, background: C.redBg, color: C.red, fontSize: 13, marginBottom: 14 }}>
+          <Ico e="⚠️" /> {err}
+        </div>
+      )}
+
+      {(!isStaff || stuId) && (
+        <>
+          <div style={{ ...S.card, padding: 16, marginBottom: 14, display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+            {ring}
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <div style={{ fontWeight: 700, fontSize: 16, color: C.text }}>
+                {selDate === today ? "Today" : dayName(selDate, { weekday: "long" })}
+                <span style={{ fontWeight: 400, color: C.muted, fontSize: 13.5 }}> · {dayName(selDate, { day: "numeric", month: "long" })}</span>
               </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* তারিখ নির্বাচন */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-        <label style={{ fontSize: 13, color: "#6b7c73" }}>Date:</label>
-        <input type="date" value={selDate} max={today}
-          onChange={e => setSelDate(e.target.value)}
-          style={{ padding: "6px 10px", borderRadius: 7, border: "1px solid #ccc", fontSize: 14 }} />
-        {!editable && <span style={{ fontSize: 12, color: "#c0392b" }}>Viewing (saving disabled)</span>}
-      </div>
-
-      {loading ? <p>Loading…</p> : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {items.map(it => (
-            <div key={it.id} style={{ background: "var(--clr-surface,#f8faf9)", border: "1px solid #dde8e2",
-              borderRadius: 10, padding: "12px 14px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: it.kind === "prayer" ? 10 : 0 }}>
-                <span style={{ fontWeight: 600, fontSize: 15 }}>{it.name}</span>
-                {(user?.role === "director" || user?.role === "admin") && adminItems && (
-                  <button onClick={() => delItem(it.id)}
-                    style={{ background: "none", border: "none", color: "crimson", cursor: "pointer", fontSize: 18 }}><Ico e="✕" /></button>
+              <div style={{ fontSize: 12.5, color: C.muted, marginTop: 3, display: "flex", gap: "2px 12px", flexWrap: "wrap" }}>
+                {prayers.length > 0 && (
+                  <span>
+                    {count("jamaat")} in jamaat · {count("alone")} alone · {count("qaza")} qaza · {count("missed")} missed
+                  </span>
+                )}
+                {checks.length > 0 && (
+                  <span>
+                    {doneN} of {checks.length} good deeds done
+                  </span>
                 )}
               </div>
-              {it.kind === "prayer" ? (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {PRAYER_OPTIONS.map(opt => (
-                    <button key={opt.v} onClick={() => editable && setValues(p => ({ ...p, [it.id]: opt.v }))}
-                      disabled={!editable}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 6, marginTop: 12 }}>
+                {days.map((d) => {
+                  const w = weekData.find((x) => x.date === d);
+                  const p = d === selDate ? pct : w?.pct ?? 0;
+                  const on = d === selDate;
+                  return (
+                    <button
+                      key={d}
+                      onClick={() => pickDay(d)}
+                      aria-pressed={on}
+                      title={dayName(d, { weekday: "long", day: "numeric", month: "long" })}
                       style={{
-                        padding: "5px 14px", borderRadius: 20, border: "2px solid",
-                        borderColor: values[it.id] === opt.v ? "#1a5c3a" : "#d0ddd5",
-                        background: values[it.id] === opt.v ? "#1a5c3a" : "#fff",
-                        color: values[it.id] === opt.v ? "#fff" : "#2d5438",
-                        cursor: editable ? "pointer" : "default", fontSize: 13,
-                      }}>
-                      {opt.label}
-                      {opt.v === "jamaat" && " ★"}
+                        border: `1px solid ${on ? C.emerald : C.line}`,
+                        background: on ? C.emerald : "#fff",
+                        color: on ? "#fff" : C.text,
+                        borderRadius: 12,
+                        padding: "7px 2px 8px",
+                        cursor: "pointer",
+                        fontFamily: "inherit",
+                        display: "grid",
+                        gap: 3,
+                        justifyItems: "center",
+                        minWidth: 0,
+                      }}
+                    >
+                      <span style={{ fontSize: 11, opacity: 0.8 }}>{d === today ? "Today" : dayName(d, { weekday: "short" })}</span>
+                      <span style={{ fontSize: 14, fontWeight: 700 }}>{p}%</span>
+                      <span style={{ width: "70%", height: 4, borderRadius: 99, background: on ? "rgba(255,255,255,.35)" : "#e8f0eb", overflow: "hidden" }}>
+                        <span style={{ display: "block", width: `${p}%`, height: "100%", background: on ? "#fff" : p >= 80 ? C.emerald : p >= 50 ? C.gold : C.red }} />
+                      </span>
                     </button>
-                  ))}
-                </div>
-              ) : (
-                <button onClick={() => editable && setValues(p => ({ ...p, [it.id]: p[it.id] === "done" ? "not_done" : "done" }))}
-                  disabled={!editable}
-                  style={{
-                    width: "100%", padding: "8px", borderRadius: 8, border: "2px solid",
-                    borderColor: values[it.id] === "done" ? "#1a5c3a" : "#d0ddd5",
-                    background: values[it.id] === "done" ? "#e6f4ea" : "#fff",
-                    color: values[it.id] === "done" ? "#1a5c3a" : "#6b7c73",
-                    cursor: editable ? "pointer" : "default", fontSize: 14, fontWeight: 600,
-                  }}>
-                  {withIcons(values[it.id] === "done" ? "✔ Done" : "Missed")}
-                </button>
-              )}
+                  );
+                })}
+              </div>
             </div>
-          ))}
-        </div>
-      )}
-
-      {editable && (
-        <Btn style={{ width: "100%", marginTop: 16 }} onClick={save} disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </Btn>
-      )}
-
-      {/* এডমিন: নতুন আইটেম যোগ */}
-      {adminItems && (user?.role === "director" || user?.role === "admin") && (
-        <div style={{ marginTop: 20, padding: 16, background: "#f0f4f1", borderRadius: 10 }}>
-          <h4 style={{ margin: "0 0 12px" }}>Add a new item</h4>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <input value={newItemName} onChange={e => setNewItemName(e.target.value)}
-              placeholder="Item name"
-              style={{ flex: 1, minWidth: 160, padding: "7px 10px", borderRadius: 7, border: "1px solid #ccc", fontSize: 14 }} />
-            <select value={newItemKind} onChange={e => setNewItemKind(e.target.value)}
-              style={{ padding: "7px 10px", borderRadius: 7, border: "1px solid #ccc", fontSize: 14 }}>
-              <option value="check">Checkbox</option>
-              <option value="prayer">Prayer</option>
-            </select>
-            <Btn sm onClick={addItem}>Add</Btn>
           </div>
-        </div>
+
+          {!isStaff && !editable && (
+            <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 10 }}>
+              <Ico e="🔒" /> Only today and the last 7 days can be changed — this day is view only.
+            </div>
+          )}
+
+          {loading ? (
+            <Loader text="Loading amal" />
+          ) : items.length === 0 ? (
+            !err && <EmptyState icon="🌙" title="No amal items yet" text={canManage ? "Tap Manage items to add prayers and good deeds." : "Your teacher will add them soon, in shaa Allah."} />
+          ) : (
+            <div style={{ display: "grid", gap: 8 }}>
+              {prayers.map((it) => (
+                <div key={it.id} style={{ ...S.card, padding: "12px 14px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                  <span style={{ width: 34, height: 34, borderRadius: 10, display: "grid", placeItems: "center", background: C.greenBg, color: C.emerald, flexShrink: 0 }}>
+                    <Ico e="🕌" size={17} style={{ verticalAlign: 0 }} />
+                  </span>
+                  <span style={{ flex: 1, minWidth: 110, fontWeight: 700, fontSize: 14.5, color: C.text }}>{it.name}</span>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {PRAYER_OPTIONS.map((opt) => {
+                      const on = values[it.id] === opt.v;
+                      const col = AMAL_OPT_COLOR[opt.v];
+                      return (
+                        <button
+                          key={opt.v}
+                          onClick={() => editable && setValues((p) => ({ ...p, [it.id]: opt.v }))}
+                          disabled={!editable}
+                          aria-pressed={on}
+                          style={{
+                            padding: "6px 13px",
+                            borderRadius: 99,
+                            border: `1px solid ${on ? col : C.line}`,
+                            background: on ? col : "#fff",
+                            color: on ? "#fff" : C.text,
+                            cursor: editable ? "pointer" : "default",
+                            fontSize: 12.5,
+                            fontWeight: 600,
+                            fontFamily: "inherit",
+                            opacity: !editable && !on ? 0.55 : 1,
+                          }}
+                        >
+                          {opt.label}
+                          {opt.v === "jamaat" && " ★"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              {checks.map((it) => {
+                const on = values[it.id] === "done";
+                return (
+                  <button
+                    key={it.id}
+                    onClick={() => editable && setValues((p) => ({ ...p, [it.id]: on ? "not_done" : "done" }))}
+                    disabled={!editable}
+                    aria-pressed={on}
+                    style={{
+                      ...S.card,
+                      padding: "12px 14px",
+                      display: "flex",
+                      gap: 12,
+                      alignItems: "center",
+                      textAlign: "left",
+                      width: "100%",
+                      cursor: editable ? "pointer" : "default",
+                      fontFamily: "inherit",
+                      border: `1px solid ${on ? C.emerald + "66" : C.line}`,
+                      background: on ? C.greenBg : "#fff",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 26,
+                        height: 26,
+                        borderRadius: 8,
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                        border: `2px solid ${on ? C.emerald : "#c8d4cd"}`,
+                        background: on ? C.emerald : "#fff",
+                        color: "#fff",
+                      }}
+                    >
+                      {on && <Ico e="✔" size={15} style={{ verticalAlign: 0 }} />}
+                    </span>
+                    <span style={{ flex: 1, fontWeight: 700, fontSize: 14.5, color: C.text }}>{it.name}</span>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: on ? C.emerald : C.muted }}>{on ? "Done" : "Not yet"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {editable && items.length > 0 && (
+            <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 14 }}>
+              <Btn onClick={save} disabled={saving || !dirty} style={{ flex: 1, justifyContent: "center", opacity: saving || !dirty ? 0.6 : 1 }}>
+                {saving ? "Saving…" : dirty ? "💾 Save" : "✔ Saved"}
+              </Btn>
+            </div>
+          )}
+        </>
       )}
-    </div>
+    </Section>
   );
 }
 
