@@ -11637,12 +11637,18 @@ function TeacherReportView({ db, setDb, courses, user }) {
 function AdmissionsView({ db, setDb, user, refresh }) {
   const adaptAdmission = (a) => ({
     id: a.id,
+    kind: a.kind || "admission",
     name: a.name,
     age: a.age,
     course: a.course_name || a.course,
     guardian: a.guardian,
     contact: a.contact,
+    email: a.email || "",
     country: a.country,
+    time: a.preferred_time || "",
+    payMethod: a.payment_method || "",
+    trxId: a.trx_id || a.payment_ref || "",
+    proof: a.screenshot || "",
     msg: a.message || a.msg,
     date: a.applied_at || a.date,
     status: a.status,
@@ -11653,11 +11659,20 @@ function AdmissionsView({ db, setDb, user, refresh }) {
   const [admissions, setAdmissions] = useState(db.admissions || []);
   const [loading, setLoading] = useState(true); // প্রথম লোড শেষ হওয়ার আগে "কিছু নেই" না দেখাতে
   const [acceptingId, setAcceptingId] = useState(null);
+  const [tab, setTab] = useState("pending"); // pending | accepted | rejected | all
+  const [q, setQ] = useState("");
 
   const loadData = async () => {
     setLoading(true);
     try {
-      setAdmissions((await api.admissions()).map(adaptAdmission));
+      /* ⚠️ /admissions/ ওয়েবসাইটের সব ফর্ম দেয় — ফ্রি ট্রায়াল আর যোগাযোগ বার্তাও।
+         সেগুলো Form Submissions পাতার; আগে এখানেও আসত, "Accept" চাপলে যোগাযোগ
+         বার্তা থেকেও শিক্ষার্থী-অ্যাকাউন্ট তৈরি হয়ে যেত। এখন কেবল ভর্তির আবেদন। */
+      setAdmissions(
+        (await api.admissions())
+          .filter((a) => !a.kind || a.kind === "admission" || a.kind === "enroll")
+          .map(adaptAdmission),
+      );
     } catch {
       setAdmissions(db.admissions || []);
     } finally {
@@ -11684,10 +11699,7 @@ function AdmissionsView({ db, setDb, user, refresh }) {
           await loadData();
           notice("🗑️ Application deleted");
         } catch (e) {
-          notice(
-            "Could not delete —" +
-              (e?.data?.error || e?.data?.detail || e?.message || "Please try again"),
-          );
+          notice("Could not delete — " + (e?.data?.error || e?.data?.detail || e?.message || "Please try again"));
         }
       },
       { yes: "Yes, delete", no: "No, cancel" },
@@ -11713,173 +11725,287 @@ function AdmissionsView({ db, setDb, user, refresh }) {
       // সার্ভারে আসলে কিছুই সেভ হতো না (আবেদন এখনো "পেন্ডিং"), তাই দেওয়া
       // আইডি-পাসওয়ার্ড দিয়ে কখনোই লগইন করা যেত না। এখন স্পষ্ট এরর দেখাচ্ছে,
       // কোনো ভুয়া অ্যাকাউন্ট তৈরি করছে না।
-      notice(
-        "Could not accept admission —" +
-          (e?.data?.error || e?.message || "Please try again") +
-          " (the application is still 'pending')",
-      );
+      notice("Could not accept admission — " + (e?.data?.error || e?.message || "Please try again") + " (the application is still 'pending')");
     } finally {
       setAcceptingId(null);
     }
   };
-  const reject = async (a) => {
-    try {
-      await api.rejectAdmission(a.id);
-      await loadData();
-      notice("✔ The application has been cancelled.");
-    } catch (e) {
-      notice(
-        "Could not cancel application —" +
-          (e?.data?.error || e?.message || "Please try again"),
-      );
-    }
-  };
+  // আগে এক চাপেই বাতিল হয়ে যেত — এখন নিশ্চিত হয়ে নেওয়া হয়
+  const reject = (a) =>
+    askConfirm(
+      `Cancel ${a.name}'s application? It moves to "Cancelled" — no account is made.`,
+      async () => {
+        try {
+          await api.rejectAdmission(a.id);
+          await loadData();
+          notice("✔ The application has been cancelled.");
+        } catch (e) {
+          notice("Could not cancel application — " + (e?.data?.error || e?.message || "Please try again"));
+        }
+      },
+      { yes: "Yes, cancel it", no: "No, keep it" },
+    );
   const forward = async (a) => {
     try {
       await api.forwardAdmission(a.id);
       await loadData();
       notice("✔ The application has been sent to the director.");
     } catch (e) {
-      notice(
-        "Could not send application —" +
-          (e?.data?.error || e?.message || "Please try again"),
-      );
+      notice("Could not send application — " + (e?.data?.error || e?.message || "Please try again"));
     }
   };
+
   const pending = admissions.filter((a) => a.status === "pending");
-  const decided = admissions.filter((a) => a.status !== "pending");
-  const Card = (a) => (
-    <div
-      key={a.id}
-      style={{
-        ...S.card,
-        padding: 16,
-        borderLeft: `4px solid ${a.status === "pending" ? C.gold : a.status === "accepted" ? C.green : C.red}`,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          gap: 10,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ fontWeight: 800 }}>
-            {a.name}, {bn(a.age)} yrs{" "}
-            <Tag color={C.blue} bg={C.blueBg}>
-              {a.course}
-            </Tag>
+  const accepted = admissions.filter((a) => a.status === "accepted");
+  const rejected = admissions.filter((a) => a.status !== "pending" && a.status !== "accepted");
+  const needle = q.trim().toLowerCase();
+  const shown = (tab === "pending" ? pending : tab === "accepted" ? accepted : tab === "rejected" ? rejected : admissions).filter(
+    (a) => !needle || [a.name, a.guardian, a.contact, a.email, a.course, a.country].some((v) => String(v || "").toLowerCase().includes(needle)),
+  );
+  const digits = (s) => String(s || "").replace(/\D/g, "");
+  const daysAgo = (d) => {
+    const n = Math.round((new Date(new Date().toDateString()) - new Date(d + "T00:00:00")) / 86400000);
+    return isNaN(n) ? "" : n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
+  };
+  const waHref = (a, text) => `https://wa.me/${digits(a.contact)}?text=${encodeURIComponent(text)}`;
+  const loginMsg = (a) =>
+    `Assalamu Alaikum ${a.guardian || ""},\n\nAlhamdulillah, ${a.name}'s admission to Tarbiyatul Quran Academy is complete.\nLogin ID: ${a.newLogin}\nPassword: ${a.newPass}\n\nPortal: ${window.location.origin}`;
+  const copyLogin = (a) =>
+    (navigator.clipboard ? navigator.clipboard.writeText(`ID: ${a.newLogin}\nPassword: ${a.newPass}`) : Promise.reject()).then(
+      () => notice("✔ Login copied"),
+      () => notice("Could not copy — please select and copy by hand."),
+    );
+  const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12.5, fontWeight: 600, color: C.text };
+  const waStyle = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    padding: "6px 12px",
+    borderRadius: 10,
+    background: "#25D366",
+    color: "#fff",
+    fontSize: 12.5,
+    fontWeight: 700,
+    textDecoration: "none",
+    whiteSpace: "nowrap",
+  };
+  const info = (icon, v) =>
+    v ? (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 5, minWidth: 0 }}>
+        <Ico e={icon} size={13} style={{ verticalAlign: 0, color: C.muted, flexShrink: 0 }} />
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{v}</span>
+      </span>
+    ) : null;
+
+  const Card = (a) => {
+    const col = a.status === "pending" ? C.gold : a.status === "accepted" ? C.emerald : C.red;
+    return (
+      <div key={a.id} style={{ ...S.card, padding: 0, overflow: "hidden", minWidth: 0, display: "flex", flexDirection: "column" }}>
+        <div style={{ height: 4, background: col }} />
+        <div style={{ padding: 14, display: "grid", gap: 10, flex: 1, alignContent: "start" }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+            <Initials name={a.name} size={42} tone={col} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <b style={{ fontSize: 15.5, color: C.text }}>{a.name}</b>
+                {a.age ? <span style={{ fontSize: 13, color: C.muted }}>{a.age} yrs</span> : null}
+                {a.course && (
+                  <Tag color={C.blue} bg={C.blueBg}>
+                    {a.course}
+                  </Tag>
+                )}
+                {a.kind === "enroll" && <Tag color={C.gold} bg={C.amberBg}>💳 With payment</Tag>}
+              </div>
+              <div style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
+                Applied {daysAgo(a.date)} · {fmtDate(a.date)}
+              </div>
+            </div>
+            {a.status === "pending" ? (
+              a.forwarded && (
+                <Tag color={C.blue} bg={C.blueBg}>
+                  📤 {isDir(user) ? "Sent by admin" : "Sent to director"}
+                </Tag>
+              )
+            ) : a.status === "accepted" ? (
+              <Tag>✔ Accepted</Tag>
+            ) : (
+              <Tag color={C.red} bg={C.redBg}>
+                ✘ Cancelled
+              </Tag>
+            )}
           </div>
-          <div style={{ fontSize: 12.5, color: C.muted, margin: "3px 0" }}>
-            Guardian: {a.guardian} · {a.country} · <Ico e="📞" /> {a.contact} ·{" "}
-            {fmtDate(a.date)}
+
+          <div style={{ display: "flex", gap: "4px 14px", flexWrap: "wrap", fontSize: 13, color: C.text }}>
+            {info("👤", a.guardian && `Guardian: ${a.guardian}`)}
+            {info("🌍", a.country)}
+            {info("📞", a.contact)}
+            {info("📧", a.email)}
+            {info("🕐", a.time && `Prefers ${a.time}`)}
           </div>
-          <div style={{ fontSize: 13 }}>{a.msg}</div>
-          {a.status === "accepted" && (
-            <div style={{ fontSize: 12, color: C.green, marginTop: 4 }}>
-              <Ico e="✔" /> Accepted — login ID: <b>{a.newLogin}</b> · password:{" "}
-              <b>{a.newPass}</b> (the director/admin will inform the guardian)
+
+          {(a.payMethod || a.trxId || a.proof) && (
+            <div style={{ display: "flex", gap: "4px 14px", flexWrap: "wrap", alignItems: "center", padding: "8px 12px", borderRadius: 10, background: C.amberBg, fontSize: 13, color: "#7a5200" }}>
+              <Ico e="💳" size={14} style={{ verticalAlign: 0 }} />
+              {a.payMethod && <span>Paid by <b>{a.payMethod}</b></span>}
+              {a.trxId && (
+                <span>
+                  Transaction <span style={mono}>{a.trxId}</span>
+                </span>
+              )}
+              {a.proof && (
+                <a href={a.proof} target="_blank" rel="noreferrer" style={{ color: "#7a5200", fontWeight: 700 }}>
+                  See payment proof
+                </a>
+              )}
+            </div>
+          )}
+
+          {a.msg && (
+            <div style={{ fontSize: 13, color: C.text, lineHeight: 1.55, padding: "8px 12px", borderRadius: 10, background: "#f6f8f7", borderLeft: `3px solid ${C.line}`, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+              {a.msg}
+            </div>
+          )}
+
+          {/* সার্ভার আবেদনের সাথে নতুন আইডি-পাসওয়ার্ড পাঠায় না (আগে এখানে "undefined" দেখাত) */}
+          {a.status === "accepted" && !a.newLogin && (
+            <div style={{ fontSize: 12.5, color: C.emerald, display: "flex", gap: 6, alignItems: "center" }}>
+              <Ico e="✔" size={14} style={{ verticalAlign: 0 }} />
+              <span>
+                Account made — send the login from <b>Send Login Info</b>.
+              </span>
+            </div>
+          )}
+          {a.status === "accepted" && a.newLogin && (
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "7px 8px 7px 10px", borderRadius: 10, background: C.greenBg, fontSize: 12.5 }}>
+              <Ico e="🔑" size={14} style={{ verticalAlign: 0, color: C.emerald }} />
+              <span style={{ flex: 1, minWidth: 0, display: "flex", gap: "2px 12px", flexWrap: "wrap" }}>
+                <span>
+                  <span style={{ color: C.muted }}>ID </span>
+                  <span style={mono}>{a.newLogin}</span>
+                </span>
+                {a.newPass && (
+                  <span>
+                    <span style={{ color: C.muted }}>Password </span>
+                    <span style={mono}>{a.newPass}</span>
+                  </span>
+                )}
+              </span>
+              <button
+                onClick={() => copyLogin(a)}
+                title="Copy ID and password"
+                aria-label="Copy login"
+                style={{ border: `1px solid ${C.line}`, background: "#fff", borderRadius: 8, cursor: "pointer", color: C.emerald, padding: "4px 7px", display: "grid", placeItems: "center" }}
+              >
+                <Ico e="📋" size={14} style={{ verticalAlign: 0 }} />
+              </button>
             </div>
           )}
         </div>
-        {a.status === "pending" ? (
-          isDir(user) ? (
-            <div
-              style={{
-                display: "flex",
-                gap: 6,
-                alignItems: "flex-end",
-                flexDirection: "column",
-              }}
-            >
-              {a.forwarded && (
-                <Tag color={C.blue} bg={C.blueBg}>
-                  📤 Sent by admin
-                </Tag>
-              )}
-              <div style={{ display: "flex", gap: 6 }}>
-                <Btn
-                  sm
-                  disabled={acceptingId === a.id}
-                  onClick={() => accept(a)}
-                >
-                  {acceptingId === a.id ? "..." : "✔ Accept"}
-                </Btn>
+
+        <div style={{ display: "flex", gap: 8, padding: "10px 14px", borderTop: `1px solid ${C.line}`, background: "#fafcfb", flexWrap: "wrap", alignItems: "center" }}>
+          {digits(a.contact).length >= 8 &&
+            (a.status === "accepted" && a.newLogin && a.newPass ? (
+              <a href={waHref(a, loginMsg(a))} target="_blank" rel="noreferrer" style={waStyle} title="Send the login to the guardian">
+                <Ico e="💬" size={14} style={{ verticalAlign: 0 }} /> Send login
+              </a>
+            ) : (
+              <a
+                href={waHref(a, `Assalamu Alaikum ${a.guardian || ""}, this is Tarbiyatul Quran Academy about ${a.name}'s admission.`)}
+                target="_blank"
+                rel="noreferrer"
+                style={waStyle}
+              >
+                <Ico e="💬" size={14} style={{ verticalAlign: 0 }} /> WhatsApp
+              </a>
+            ))}
+          <span style={{ flex: 1 }} />
+          {a.status === "pending" &&
+            (isDir(user) ? (
+              <>
                 <Btn sm kind="danger" onClick={() => reject(a)}>
                   ✘ Cancel
                 </Btn>
-              </div>
-            </div>
-          ) : a.forwarded ? (
-            <Tag color={C.blue} bg={C.blueBg}>
-              Sent to the director ✔
-            </Tag>
-          ) : (
-            <Btn sm kind="gold" onClick={() => forward(a)}>
-              📤 Send to the director
+                <Btn sm disabled={acceptingId === a.id} onClick={() => accept(a)} title="Accept and make the student's account" style={{ opacity: acceptingId === a.id ? 0.6 : 1 }}>
+                  {acceptingId === a.id ? "⏳ Accepting…" : "✔ Accept"}
+                </Btn>
+              </>
+            ) : a.forwarded ? (
+              <span style={{ fontSize: 12.5, color: C.muted }}>Waiting for the director</span>
+            ) : (
+              <Btn sm kind="gold" onClick={() => forward(a)}>
+                📤 Send to the director
+              </Btn>
+            ))}
+          {/* যেকোনো অবস্থার আবেদনই মোছা যায় — অপেক্ষমাণ, গৃহীত বা বাতিল */}
+          {isDir(user) && (
+            <Btn sm kind="ghost" title="Delete this application" onClick={() => removeAdmission(a)} style={{ padding: "6px 10px" }}>
+              🗑
             </Btn>
-          )
-        ) : a.status === "accepted" ? (
-          <Tag>Accepted ✔</Tag>
-        ) : (
-          <Tag color={C.red} bg={C.redBg}>
-            Cancelled ✘
-          </Tag>
-        )}
-        {/* যেকোনো অবস্থার আবেদনই মোছা যায় — অপেক্ষমাণ, গৃহীত বা বাতিল */}
-        {isDir(user) && (
-          <Btn
-            sm
-            kind="danger"
-            title="Delete this application"
-            onClick={() => removeAdmission(a)}
-            style={{ alignSelf: "flex-start" }}
-          >
-            🗑️
-          </Btn>
-        )}
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
+
+  const tabs = [
+    ["pending", "Waiting", pending.length],
+    ["accepted", "Accepted", accepted.length],
+    ["rejected", "Cancelled", rejected.length],
+    ["all", "All", admissions.length],
+  ];
+  const fwd = pending.filter((a) => a.forwarded).length;
+
   return (
     <Section
       title="Admission Applications"
-      sub="Only the director can accept or reject — the admin reviews the details and forwards to the director"
+      sub={
+        isDir(user)
+          ? "Applications from the website — accepting one makes the student's account"
+          : "Applications from the website — check the details, then send them to the director"
+      }
     >
-      <div
-        style={{
-          fontWeight: 800,
-          fontSize: 14,
-          marginBottom: 8,
-          color: C.gold,
-        }}
-      >
-        <Ico e="⏳" /> Pending ({bn(pending.length)})
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 14 }}>
+        <Stat
+          icon="⏳"
+          label="Waiting"
+          value={String(pending.length)}
+          note={pending.length ? (fwd ? `${fwd} sent by admin` : "Need a decision") : "Nothing waiting"}
+          accent={pending.length ? C.gold : C.emerald}
+          onClick={() => setTab("pending")}
+        />
+        <Stat icon="🎓" label="Accepted" value={String(accepted.length)} note="Accounts made" accent={C.emerald} onClick={() => setTab("accepted")} />
+        <Stat icon="⛔" label="Cancelled" value={String(rejected.length)} note="No account made" accent={C.red} onClick={() => setTab("rejected")} />
       </div>
-      <div style={{ display: "grid", gap: 10, marginBottom: 18 }}>
-        {loading ? (
-          <Loader text="Loading applications" />
-        ) : pending.length === 0 ? (
-          <div style={{ ...S.card, color: C.muted, textAlign: "center" }}>
-            No new applications
-          </div>
-        ) : (
-          pending.map(Card)
+
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+        <div className="tqa-seg" role="tablist" aria-label="Applications">
+          {tabs.map(([k, l, n]) => (
+            <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+              {l} <span style={{ opacity: 0.7 }}>{n}</span>
+            </button>
+          ))}
+        </div>
+        {admissions.length > 3 && (
+          <input
+            style={{ ...S.input, flex: 1, minWidth: 180, maxWidth: 320 }}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search name, guardian, phone or course"
+          />
         )}
       </div>
-      <div
-        style={{
-          fontWeight: 800,
-          fontSize: 14,
-          marginBottom: 8,
-          color: C.muted,
-        }}
-      >
-        Decided
-      </div>
-      <div style={{ display: "grid", gap: 10 }}>{decided.map(Card)}</div>
+
+      {loading ? (
+        <Loader text="Loading applications" />
+      ) : shown.length === 0 ? (
+        <EmptyState
+          icon={needle ? "🔍" : tab === "pending" ? "✅" : "📭"}
+          title={needle ? "No match" : tab === "pending" ? "No new applications" : "Nothing here yet"}
+          text={needle ? "Try another name or phone." : tab === "pending" ? "New applications from the website will appear here." : "Applications move here once decided."}
+        />
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 420px), 1fr))", gap: 12 }}>{shown.map(Card)}</div>
+      )}
     </Section>
   );
 }
