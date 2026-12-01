@@ -5,7 +5,7 @@ import { api, login, logout, getMe, hasToken, downloadBackup, hasPendingWrites, 
 import { canPoll, onUserBack, pageHidden } from "./activity";
 // ইমোজির বদলে আসল আইকন — বিস্তারিত icons.jsx-এ
 import { Ico, withIcons, NAV_ICON } from "./icons";
-import { ALargeSmall, LogOut, ChevronRight, Play, ChevronUp, ChevronDown } from "lucide-react";
+import { ALargeSmall, LogOut, ChevronRight, Play, ChevronUp, ChevronDown, ArrowLeft } from "lucide-react";
 // লেকচারের স্লাইড — Lesson Plan-এ টপিকে ক্লিক করলে চলে (আলাদা মেনু নেই; মালিকের নির্দেশ ২০২৬-১১-১৭)
 const PlanPlayer = lazy(() => import("./decks/PlanPlayer.jsx"));
 const SettingsView = lazy(() => import("./decks/SettingsView.jsx"));   // পরিচালকের Settings — চালু/বন্ধ
@@ -1843,18 +1843,14 @@ function StudentPicker({ selected, onToggle, people }) {
 }
 
 
-/* এক-ক্লিকে অ্যাপ ইনস্টল করার ব্যানার — লগইন পেজের উপরে দেখায়। Android/Windows/
-   Mac-এ Chrome/Edge হলে beforeinstallprompt ইভেন্ট থাকলে সরাসরি ব্রাউজারের আসল
-   "Install" পপআপ দেখায় (এক ক্লিকেই ইনস্টল)। iOS Safari-তে এই ইভেন্ট কখনো আসে না
-   (Apple-এর সীমাবদ্ধতা, প্রোগ্রাম্যাটিকভাবে ইনস্টল করানোর কোনো উপায় নেই) — তাই
-   সেখানে "Add to Home Screen" এর স্পষ্ট নির্দেশনা দেখানো হয়। অলরেডি ইনস্টল করা
-   থাকলে (standalone mode) কিছুই দেখায় না। */
-function InstallBanner({ lang }) {
-  const T = (bn, en) => (lang === "en" ? en : bn);
+/* লগইন পাতায় অ্যাপ ইনস্টলের ছোট এক-লাইন — কার্ডের নিচে। Chrome/Edge-এ
+   beforeinstallprompt থাকলে "Install" চাপলেই ব্রাউজারের আসল ইনস্টল-পপআপ;
+   iOS Safari-তে সে উপায় নেই (Apple-এর সীমা), তাই "Add to Home Screen"-এর নির্দেশনা।
+   ইনস্টল করা থাকলে কিছুই দেখায় না। বড় পপআপ (InstallPopup) আলাদা, আগের মতোই।
+   ⚠️ আগে এখানে বড় কার্ড ছিল — পপআপের সাথে একই কথা দুবার, আর কার্ডের "Skip"
+   চাপলে পপআপও লুকিয়ে যেত। */
+function InstallBanner() {
   const [ready, setReady] = useState(!!window.__tqaInstallEvent);
-  const [dismissed, setDismissed] = useState(
-    () => sessionStorage.getItem("tqa_install_dismissed") === "1",
-  );
   useEffect(() => {
     const handler = () => setReady(true);
     window.addEventListener("tqa-install-ready", handler);
@@ -1867,13 +1863,9 @@ function InstallBanner({ lang }) {
   const isIOS =
     /iPad|iPhone|iPod/.test(ua) ||
     (ua.includes("Macintosh") && navigator.maxTouchPoints > 1);
-  if (isStandalone || dismissed) return null;
+  if (isStandalone) return null;
   if (!ready && !isIOS) return null; // অন্য ব্রাউজারে ইনস্টল-সাপোর্ট না থাকলে কিছুই দেখাই না
 
-  const dismiss = () => {
-    sessionStorage.setItem("tqa_install_dismissed", "1");
-    setDismissed(true);
-  };
   const install = async () => {
     const evt = window.__tqaInstallEvent;
     if (!evt) return;
@@ -1884,59 +1876,26 @@ function InstallBanner({ lang }) {
       /* উপেক্ষা */
     }
     window.__tqaInstallEvent = null;
-    dismiss();
+    setReady(false);
   };
 
   return (
-    <div
-      style={{
-        ...S.card,
-        marginBottom: 14,
-        border: `1.5px solid ${C.gold}`,
-        background: C.amberBg,
-        textAlign: "center",
-        padding: 18,
-      }}
-    >
-      <div style={{ fontSize: 30 }}><Ico e="📲" /></div>
-      {ready ? (
-        <>
-          <div style={{ fontWeight: 800, margin: "6px 0 10px", fontSize: 15 }}>
-            {T("এই ডিভাইসে অ্যাপ ইনস্টল করুন", "Install the app on this device")}
-          </div>
-          <Btn kind="gold" onClick={install}>
-            {T("⬇️ ইনস্টল করুন", "⬇️ Install App")}
-          </Btn>
-        </>
-      ) : (
-        <>
-          <div style={{ fontWeight: 800, margin: "6px 0 4px", fontSize: 15 }}>
-            {T("Add to Home Screen", "Add to Home Screen")}
-          </div>
-          <div style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.6 }}>
-            {T(
-              'Tap the Share button (□↑) below, then select "Add to Home Screen"',
-              'Tap the Share button (□↑) below, then tap "Add to Home Screen"',
-            )}
-          </div>
-        </>
-      )}
-      <div style={{ marginTop: 8 }}>
-        <button
-          onClick={dismiss}
-          style={{
-            fontSize: 11.5,
-            color: C.muted,
-            background: "none",
-            border: "none",
-            textDecoration: "underline",
-            cursor: "pointer",
-            fontFamily: "inherit",
-          }}
-        >
-          {T("বাদ দিন", "Skip")}
+    <div className="tqa-login-install">
+      <Ico e="📲" size={18} style={{ verticalAlign: 0, color: C.goldL }} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        {ready ? (
+          <>Install the app — it opens faster and brings class alerts.</>
+        ) : (
+          <>
+            Install the app: tap <b>Share</b>, then <b>“Add to Home Screen”</b>.
+          </>
+        )}
+      </span>
+      {ready && (
+        <button type="button" onClick={install}>
+          Install
         </button>
-      </div>
+      )}
     </div>
   );
 }
@@ -1987,90 +1946,102 @@ const loginErrorText = (e, T) => {
   return e?.network ? e.message : networkErrorText();
 };
 
+/* লগইনের প্রথম ধাপের কার্ড। পরিচালকের কার্ড প্রকাশ্যে দেখানো হয় না — নিচের ছোট
+   "Director login" লিংক আর ওয়েবসাইটের ?role=director দিয়ে আসা যায়। */
+const LOGIN_ROLES = [
+  {
+    key: "director",
+    title: "Director",
+    icon: "👑",
+    color: "#7c3aed",
+    desc: "Full control — fees, salaries, reports and settings",
+    hint: "Enter your ID and password.",
+  },
+  {
+    key: "admin",
+    title: "Admin",
+    icon: "🛡",
+    color: "#4f46e5",
+    desc: "Students, teachers, classes and payments",
+    hint: "Enter your ID and password.",
+  },
+  {
+    key: "teacher",
+    title: "Ustadh / Ustadha",
+    icon: "🧑‍🏫",
+    color: C.emeraldL,
+    desc: "Your classes, lesson plans and student progress",
+    hint: "Use the ID and password the Academy gave you.",
+  },
+  {
+    key: "student",
+    title: "Student",
+    icon: "🎓",
+    color: "#b7791f",
+    desc: "Students, parents and trial guests",
+    hint: "Use the ID and password we sent you on WhatsApp.",
+  },
+];
+/* কোন অ্যাকাউন্ট কোন কার্ড দিয়ে ঢোকে। ট্রায়াল অতিথির আলাদা কার্ড নেই — তাঁদের
+   WhatsApp-বার্তায় শুধু অ্যাপের লিংক যায়, তাই তাঁরা Student কার্ডই বাছেন।
+   ⚠️ আগে এখানে ঠিক মিল চাওয়া হতো, ফলে কোনো ট্রায়াল অতিথিই ঢুকতে পারতেন না —
+   প্রতিটি কার্ডে "This ID/password isn't for this role" দেখাত। (২০২৬-১২-০১) */
+const loginCardFor = (accountRole) => (accountRole === "trial" ? "student" : accountRole);
+const ACADEMY_WA = "8801402499027";
+
 function Login({ onLogin }) {
-  /* ভূমিকার তালিকা — কার্ড হিসেবে দেখানো হয় */
-  const ROLES = [
-    {
-      key: "director",
-      label: "Director",
-      icon: "👑",
-      desc: "Full oversight — fees, salaries, reports and all permissions",
-      tint: "rgba(124,58,237,.10)",
-      cardTitle: "Director",
-      cardDesc: "Full control — fees, salaries, reports and all settings",
-    },
-    {
-      key: "admin",
-      label: "Admin",
-      icon: "🛡️",
-      desc: "Manage students, teachers, classes and payments",
-      tint: "rgba(99,102,241,.10)",
-      cardTitle: "Admin",
-      cardDesc: "Full access — manage students, teachers, schedules and payments",
-    },
-    {
-      key: "teacher",
-      label: "Ustadh / Ustadha",
-      icon: "📖",
-      desc: "Classes, attendance, teaching and student progress",
-      tint: "rgba(26,92,58,.10)",
-      cardTitle: "Ustadh / Ustadha",
-      cardDesc: "View your schedule, student progress and lesson notes",
-    },
-    {
-      key: "student",
-      label: "Student",
-      icon: "🎓",
-      desc: "Routine, classes, exams & fee status",
-      tint: "rgba(201,150,42,.10)",
-      cardTitle: "Student",
-      cardDesc: "View your timetable, homework and progress reports",
-    },
-  ];
-  // ধাপ ১ (ভূমিকা বাছাই)-এ শুধু এই ৩টা দেখানো হয় — ওয়েবসাইটের login.html-এর
-  // মতোই; পরিচালক পুরো ROLES তালিকায় থেকে যান (?role=director লিংক ও
-  // "Director login" এর জন্য), কিন্তু আলাদা কার্ড হিসেবে প্রকাশ্যে দেখানো হয় না
-  const VISIBLE_ROLES = ROLES.filter((r) => r.key !== "director");
+  const roleOf = (k) => LOGIN_ROLES.find((x) => x.key === k);
   /* ওয়েবসাইটের login.html থেকে ?role=admin দিয়ে এলে সরাসরি ফর্মে */
-  const initRole = (() => {
+  const [role, setRole] = useState(() => {
     try {
       const r = new URLSearchParams(window.location.search).get("role");
-      return ROLES.some((x) => x.key === r) ? r : null;
+      return roleOf(r) ? r : null;
     } catch {
       return null;
     }
-  })();
-  const [role, setRole] = useState(initRole);
-  const T = (_bnText, enText) => enText;
-  const TH = (_bnText, enText) => enText;
+  });
   const [u, setU] = useState("");
   const [p, setP] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [caps, setCaps] = useState(false);
   const [err, setErr] = useState("");
+  // আইডি-পাসওয়ার্ড ঠিক, কিন্তু অ্যাকাউন্টটা অন্য কার্ডের — এক চাপে সেখান দিয়ে ঢোকার বোতাম
+  const [wrongRole, setWrongRole] = useState(null);
   const [busy, setBusy] = useState(false);
-  const go = async () => {
-    if (!u.trim() || !p) {
-      setErr(T("আইডি ও পাসওয়ার্ড দুটোই লিখুন", "Please enter both ID and password"));
+  const passRef = useRef(null);
+
+  const pick = (k) => {
+    setRole(k);
+    setErr("");
+    setWrongRole(null);
+  };
+  const go = async (asRole = role) => {
+    const q = u.trim();
+    const pw = p.trim(); // কপি-পেস্টে আসা অদৃশ্য স্পেস/নিউলাইন সরানো (পাসওয়ার্ডে স্পেস থাকে না)
+    setWrongRole(null);
+    if (!q || !pw) {
+      setErr(!q ? "Please enter your Login ID." : "Please enter your password.");
+      (!q ? document.getElementById("tqa-login-id") : passRef.current)?.focus();
       return;
     }
     setBusy(true);
     setErr("");
-    const q = u.trim();
-    const pw = p.trim(); // কপি-পেস্টে আসা অদৃশ্য স্পেস/নিউলাইন সরানো (পাসওয়ার্ডে স্পেস থাকে না)
     try {
       const me = await login(q, pw);
-      // নিরাপত্তা: বাছাই করা স্ক্রিনের ভূমিকা (role) আর অ্যাকাউন্টের প্রকৃত
-      // ভূমিকা না মিললে লগইন বাতিল করি — নইলে "Student" স্ক্রিন থেকেই
-      // পরিচালকের আইডি-পাসওয়ার্ড দিয়ে পরিচালক পোর্টালে ঢুকে যাওয়া সম্ভব হতো
-      // (এবং উল্টোটাও) যা নিরাপত্তার জন্য বিপজ্জনক
-      if (me.role !== role) {
-        logout(); // নতুন পাওয়া টোকেন সাথে সাথেই বাতিল — কোনো সেশন থেকে যাবে না
+      // নিরাপত্তা: বাছা কার্ড আর অ্যাকাউন্টের প্রকৃত ভূমিকা না মিললে নতুন টোকেন
+      // সাথে সাথেই বাতিল — নইলে "Student" কার্ড থেকেই পরিচালকের আইডি দিয়ে
+      // পরিচালক পোর্টালে ঢুকে যাওয়া যেত (আর উল্টোটাও)।
+      const card = loginCardFor(me.role);
+      if (card !== asRole) {
+        logout();
+        const right = roleOf(card);
+        const here = roleOf(asRole);
         setErr(
-          T(
-            "এই আইডি-পাসওয়ার্ড এই ভূমিকার (role) জন্য নয় — সঠিক ভূমিকা বেছে আবার চেষ্টা করুন।",
-            "This ID/password isn't for this role — please go back and choose the correct role.",
-          ),
+          right
+            ? `This ID belongs to ${/^[AEIOU]/.test(right.title) ? "an" : "a"} ${right.title} account, not ${here ? here.title : "this role"}.`
+            : "This account can't sign in here. Please contact the Academy.",
         );
+        setWrongRole(right ? card : null);
         return;
       }
       onLogin({
@@ -2084,376 +2055,449 @@ function Login({ onLogin }) {
         salary: me.monthly_salary,
       });
     } catch (e) {
-      setErr(loginErrorText(e, T));
+      setErr(loginErrorText(e, (_bn, en) => en));
     } finally {
       setBusy(false);
     }
   };
+  const capsCheck = (e) => setCaps(!!e.getModifierState?.("CapsLock"));
+
+  const r = role ? roleOf(role) : null;
+  const tile = (x, size = 46) => (
+    <span
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 13,
+        display: "grid",
+        placeItems: "center",
+        flexShrink: 0,
+        background: `${x.color}14`,
+        color: x.color,
+      }}
+    >
+      <Ico e={x.icon} size={Math.round(size * 0.46)} strokeWidth={2} style={{ verticalAlign: 0 }} />
+    </span>
+  );
+  const inp = { ...S.input, width: "100%", boxSizing: "border-box", padding: "12px 13px", fontSize: 15 };
+  const chip = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    padding: "7px 13px",
+    borderRadius: 99,
+    border: `1px solid ${C.line}`,
+    background: "#f7faf8",
+    color: C.emeraldD,
+    fontSize: 13,
+    fontWeight: 600,
+    textDecoration: "none",
+  };
+  const forgotHref = `https://wa.me/${ACADEMY_WA}?text=${encodeURIComponent(
+    `Assalamu Alaikum. I can't log in to the Academy portal${u.trim() ? ` (ID: ${u.trim()})` : ""}. Please help me with my password.`,
+  )}`;
+
   return (
     <div
+      className="tqa-login"
       style={{
         minHeight: "calc(100vh / var(--tqa-z, 1))",
-        // প্রিমিয়াম প্রবেশপথ: গভীর সবুজ ঢাল, অতি হালকা ইসলামিক জ্যামিতিক নকশা (৮-কোণা তারা),
-        // উপরে সোনালি আভা — তার উপর ভাসমান সাদা কার্ড
+        // গভীর সবুজ ঢাল, অতি হালকা ইসলামিক জ্যামিতিক নকশা (৮-কোণা তারা), উপরে সোনালি আভা
         background: `radial-gradient(ellipse at 50% -10%, rgba(240,195,85,.22), transparent 55%), url("data:image/svg+xml,${encodeURIComponent(
           "<svg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'><g fill='none' stroke='white' stroke-opacity='.07'><rect x='16' y='16' width='24' height='24'/><rect x='16' y='16' width='24' height='24' transform='rotate(45 28 28)'/></g></svg>",
         )}"), linear-gradient(160deg, #0f3a26 0%, #154d33 50%, #0d2f20 100%)`,
         display: "grid",
         placeItems: "center",
-        padding: 16,
+        padding: "28px 16px",
+        boxSizing: "border-box",
       }}
     >
       <style>{`
-        @media(max-width:480px){.tqa-login-card{padding:30px 20px 26px !important;border-radius:20px !important}}
+        .tqa-login-wrap{width:100%;max-width:1000px;display:grid;grid-template-columns:minmax(0,1fr);gap:40px;align-items:center}
+        .tqa-login-brand{display:none}
+        .tqa-login-logo{display:flex}
+        @media(min-width:900px){
+          .tqa-login-wrap{grid-template-columns:minmax(0,1fr) 440px;gap:64px}
+          .tqa-login-brand{display:block}
+          .tqa-login-logo{display:none !important}
+        }
+        @media(max-width:480px){.tqa-login-card{padding:26px 18px 22px !important;border-radius:20px !important}}
+        @media(max-width:600px){.tqa-login input{font-size:16px !important}}
+        .tqa-login input:focus{border-color:${C.emeraldL} !important;box-shadow:0 0 0 3px rgba(26,92,58,.14)}
         .tqaRoleCard{transition:border-color .15s,background .15s,box-shadow .15s,transform .15s}
-        .tqaRoleCard:hover{border-color:${C.emerald};background:#f2f7f4;box-shadow:0 4px 16px rgba(26,92,58,.12);transform:translateY(-2px)}
-        .tqaRoleCard:hover .tqaRoleArrow{color:${C.emerald};transform:translateX(3px)}
+        .tqaRoleCard:hover{border-color:#9fbfad !important;background:#f6faf7 !important;box-shadow:0 4px 14px rgba(26,92,58,.10);transform:translateY(-1px)}
+        .tqaRoleCard:focus-visible{outline:3px solid rgba(42,122,80,.35);outline-offset:2px}
+        .tqaRoleCard:hover .tqaRoleArrow{color:${C.emerald} !important;transform:translateX(3px)}
+        .tqa-login-link{background:none;border:none;padding:0;font-family:inherit;cursor:pointer}
+        .tqa-login-link:hover{text-decoration:underline}
+        .tqa-login-install{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 12px 10px 14px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.88);font-size:13px;line-height:1.45}
+        .tqa-login-install button{background:linear-gradient(180deg,#d7a63c,#bf8a22);color:#fff;border:none;border-radius:9px;padding:7px 14px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer;flex-shrink:0}
       `}</style>
-      <div style={{ width: "100%", maxWidth: 480 }}>
-        <InstallBanner lang="en" />
-        <div
-          className="tqa-login-card"
-          style={{
-            background: "rgba(255,255,255,.98)",
-            borderRadius: 24,
-            padding: "44px 40px 40px",
-            boxShadow: "0 30px 80px rgba(0,0,0,.35), 0 0 0 1px rgba(240,195,85,.25)",
-            boxSizing: "border-box",
-          }}
-        >
-          {/* লোগো — ওয়েবসাইটের সাথে মেলানো (ফ্রেমযুক্ত আইকন + নাম পাশাপাশি) */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 12,
-              marginBottom: 28,
-            }}
-          >
-            <div
+      <div className="tqa-login-wrap">
+        {/* বড় পর্দায় বাঁ পাশে একাডেমির পরিচয় — ছোট পর্দায় লুকানো, তখন কার্ডের ভেতরে লোগো */}
+        <div className="tqa-login-brand">
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <img
+              src="/brand/logo-green.png"
+              alt=""
               style={{
-                width: 54,
-                height: 52,
-                padding: 2,
-                border: `3px solid ${C.emeraldL}`,
-                borderRadius: 12,
-                boxShadow: "0 2px 12px rgba(26,92,58,.35), 0 0 0 2px rgba(240,195,85,.25)",
-                flexShrink: 0,
-                boxSizing: "border-box",
+                width: 58,
+                height: 58,
+                borderRadius: 14,
+                objectFit: "cover",
+                border: "2px solid rgba(240,195,85,.55)",
+                boxShadow: "0 6px 20px rgba(0,0,0,.25)",
+                display: "block",
               }}
-            >
-              <img
-                src="/brand/logo-green.png"
-                alt="Tarbiyatul Quran Academy"
+            />
+            <div>
+              <div style={{ fontSize: 22, fontWeight: 800, color: "#fff", lineHeight: 1.15, letterSpacing: "-0.01em" }}>
+                Tarbiyatul Quran Academy
+              </div>
+              <div
                 style={{
-                  width: "100%",
-                  height: "100%",
-                  borderRadius: 7,
-                  objectFit: "cover",
-                  display: "block",
-                }}
-              />
-            </div>
-            <div style={{ textAlign: "left" }}>
-              <span
-                style={{
-                  display: "block",
-                  fontSize: 16,
-                  fontWeight: 800,
-                  color: C.emeraldD,
-                  lineHeight: 1.15,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: C.goldL,
+                  letterSpacing: ".14em",
+                  textTransform: "uppercase",
+                  marginTop: 5,
                 }}
               >
-                {TH("তারবিয়াতুল কুরআন একাডেমি", "Tarbiyatul Quran Academy")}
-              </span>
-              <span
-                style={{
-                  display: "block",
-                  fontSize: 12,
-                  color: C.muted,
-                  marginTop: 2,
-                }}
-              >
-                {TH("ম্যানেজমেন্ট পোর্টাল", "Management Portal")}
-              </span>
+                Management Portal
+              </div>
             </div>
           </div>
-          {!role ? (
-            <>
-              {/* ── ধাপ ১: ভূমিকা বাছাই (এখনো কে বাছবে জানা নেই, তাই দুই ভাষাতেই) ── */}
-              <h1
-                style={{
-                  fontFamily: "'Playfair Display', Georgia, serif",
-                  fontWeight: 800,
-                  fontSize: 22,
-                  color: C.text,
-                  textAlign: "center",
-                  marginBottom: 6,
-                  lineHeight: 1.3,
-                }}
-              >
-                Who are you logging in as?
-              </h1>
-              <div
-                style={{
-                  fontSize: 13.5,
-                  color: C.muted,
-                  textAlign: "center",
-                  marginBottom: 26,
-                  lineHeight: 1.5,
-                }}
-              >
-                Choose your role to continue to the management dashboard.
+          <div
+            lang="ar"
+            dir="rtl"
+            style={{ fontFamily: "'Amiri', serif", fontSize: 36, color: C.goldL, marginTop: 44, lineHeight: 1.7, textAlign: "left" }}
+          >
+            وَقُل رَّبِّ زِدْنِي عِلْمًا
+          </div>
+          <div style={{ color: "rgba(255,255,255,.78)", fontSize: 14.5, lineHeight: 1.5 }}>
+            “And say: My Lord, increase me in knowledge.”{" "}
+            <span style={{ color: "rgba(255,255,255,.5)", whiteSpace: "nowrap" }}>— Ta-Ha 20:114</span>
+          </div>
+          <div style={{ display: "grid", gap: 14, marginTop: 38 }}>
+            {[
+              ["🎥", "Join your class on time"],
+              ["📖", "Lessons, books and homework in one place"],
+              ["📈", "Progress, attendance and fees at a glance"],
+            ].map(([e, t]) => (
+              <div key={t} style={{ display: "flex", alignItems: "center", gap: 12, color: "rgba(255,255,255,.9)", fontSize: 14.5 }}>
+                <span
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 10,
+                    display: "grid",
+                    placeItems: "center",
+                    flexShrink: 0,
+                    background: "rgba(255,255,255,.07)",
+                    border: "1px solid rgba(255,255,255,.12)",
+                    color: C.goldL,
+                  }}
+                >
+                  <Ico e={e} size={17} style={{ verticalAlign: 0 }} />
+                </span>
+                {t}
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {VISIBLE_ROLES.map((r) => (
+            ))}
+          </div>
+        </div>
+
+        <div style={{ width: "100%", maxWidth: 440, justifySelf: "center" }}>
+          <div
+            className="tqa-login-card"
+            style={{
+              background: "#fff",
+              borderRadius: 22,
+              padding: "34px 32px 28px",
+              boxShadow: "0 30px 80px rgba(0,0,0,.35), 0 0 0 1px rgba(240,195,85,.25)",
+              boxSizing: "border-box",
+            }}
+          >
+            <div className="tqa-login-logo" style={{ alignItems: "center", justifyContent: "center", gap: 11, marginBottom: 22 }}>
+              <img
+                src="/brand/logo-green.png"
+                alt=""
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 11,
+                  objectFit: "cover",
+                  border: `2px solid ${C.emeraldL}`,
+                  display: "block",
+                  flexShrink: 0,
+                }}
+              />
+              <div style={{ textAlign: "left" }}>
+                <div style={{ fontSize: 15.5, fontWeight: 800, color: C.emeraldD, lineHeight: 1.15 }}>
+                  Tarbiyatul Quran Academy
+                </div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Management Portal</div>
+              </div>
+            </div>
+
+            {!r ? (
+              <>
+                {/* ── ধাপ ১: কে ঢুকছেন ── */}
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: C.gold,
+                    letterSpacing: ".1em",
+                    textTransform: "uppercase",
+                    textAlign: "center",
+                  }}
+                >
+                  Assalamu Alaikum
+                </div>
+                <h1
+                  style={{
+                    fontSize: 22,
+                    fontWeight: 800,
+                    color: C.text,
+                    textAlign: "center",
+                    margin: "6px 0 4px",
+                    letterSpacing: "-0.02em",
+                    lineHeight: 1.25,
+                  }}
+                >
+                  Who is signing in?
+                </h1>
+                <div style={{ fontSize: 13.5, color: C.muted, textAlign: "center", marginBottom: 22 }}>
+                  Choose your role to continue.
+                </div>
+                <div style={{ display: "grid", gap: 10 }}>
+                  {LOGIN_ROLES.filter((x) => x.key !== "director").map((x) => (
+                    <button
+                      key={x.key}
+                      type="button"
+                      className="tqaRoleCard"
+                      onClick={() => pick(x.key)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 14,
+                        padding: "13px 14px 13px 13px",
+                        borderRadius: 15,
+                        border: `1.5px solid ${C.line}`,
+                        background: "#fff",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        width: "100%",
+                        fontFamily: "inherit",
+                        boxSizing: "border-box",
+                      }}
+                    >
+                      {tile(x)}
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontWeight: 800, fontSize: 15.5, color: C.text }}>{x.title}</span>
+                        <span style={{ display: "block", fontSize: 12.8, color: C.muted, marginTop: 2, lineHeight: 1.4 }}>
+                          {x.desc}
+                        </span>
+                      </span>
+                      <ChevronRight
+                        className="tqaRoleArrow"
+                        size={18}
+                        aria-hidden="true"
+                        style={{ color: "#9ca3af", flexShrink: 0, transition: "color .15s, transform .15s" }}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <div style={{ marginTop: 22, paddingTop: 18, borderTop: `1px solid ${C.line}`, textAlign: "center" }}>
+                  <div style={{ fontSize: 13, color: C.muted }}>New to the Academy? Ask us for an account.</div>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 10 }}>
+                    <a href={`https://wa.me/${ACADEMY_WA}`} target="_blank" rel="noreferrer" style={chip}>
+                      <Ico e="💬" size={15} style={{ verticalAlign: 0 }} /> WhatsApp
+                    </a>
+                    <a href="mailto:ibnhosain014@gmail.com" title="ibnhosain014@gmail.com" style={chip}>
+                      <Ico e="📧" size={15} style={{ verticalAlign: 0 }} /> Email
+                    </a>
+                  </div>
                   <button
-                    key={r.key}
-                    className="tqaRoleCard"
-                    onClick={() => {
-                      setRole(r.key);
-                      setErr("");
+                    type="button"
+                    className="tqa-login-link"
+                    onClick={() => pick("director")}
+                    style={{ marginTop: 16, fontSize: 12, color: C.muted }}
+                  >
+                    Director login
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!busy) go();
+                }}
+              >
+                {/* ── ধাপ ২: আইডি ও পাসওয়ার্ড ── */}
+                <button
+                  type="button"
+                  className="tqa-login-link"
+                  onClick={() => pick(null)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 13,
+                    color: C.muted,
+                    fontWeight: 600,
+                    marginBottom: 18,
+                  }}
+                >
+                  <ArrowLeft size={15} aria-hidden="true" /> All roles
+                </button>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 22 }}>
+                  {tile(r, 48)}
+                  <div style={{ minWidth: 0 }}>
+                    <h1 style={{ fontSize: 19, fontWeight: 800, color: C.text, margin: 0, letterSpacing: "-0.015em" }}>
+                      {r.title} login
+                    </h1>
+                    <div style={{ fontSize: 13, color: C.muted, marginTop: 2, lineHeight: 1.45 }}>{r.hint}</div>
+                  </div>
+                </div>
+                <label htmlFor="tqa-login-id" style={S.label}>
+                  Login ID
+                </label>
+                <input
+                  id="tqa-login-id"
+                  name="username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  style={inp}
+                  value={u}
+                  onChange={(e) => setU(e.target.value)}
+                  onKeyDown={(e) => {
+                    // আইডি লিখে Enter — পাসওয়ার্ড খালি থাকলে সেখানে যাই, ভুলবার্তা নয়
+                    if (e.key === "Enter" && u.trim() && !p) {
+                      e.preventDefault();
+                      passRef.current?.focus();
+                    }
+                  }}
+                  placeholder="Gmail, mobile number or ID"
+                  autoFocus
+                />
+                <div style={{ height: 14 }} />
+                <label htmlFor="tqa-login-pass" style={S.label}>
+                  Password
+                </label>
+                <div style={{ position: "relative" }}>
+                  <input
+                    id="tqa-login-pass"
+                    ref={passRef}
+                    name="password"
+                    autoComplete="current-password"
+                    type={showPass ? "text" : "password"}
+                    style={{ ...inp, paddingRight: 48 }}
+                    value={p}
+                    onChange={(e) => setP(e.target.value)}
+                    onKeyDown={capsCheck}
+                    onKeyUp={capsCheck}
+                    onBlur={() => setCaps(false)}
+                    placeholder="Your password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((s) => !s)}
+                    title={showPass ? "Hide password" : "Show password"}
+                    aria-label={showPass ? "Hide password" : "Show password"}
+                    style={{
+                      position: "absolute",
+                      right: 6,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      width: 36,
+                      height: 36,
+                      borderRadius: 9,
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      color: C.muted,
+                      display: "grid",
+                      placeItems: "center",
                     }}
+                  >
+                    <Ico e={showPass ? "🙈" : "👁"} size={18} style={{ verticalAlign: 0 }} />
+                  </button>
+                </div>
+                {caps && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#a16207", marginTop: 7 }}>
+                    <Ico e="⚠" size={14} style={{ verticalAlign: 0 }} /> Caps Lock is on
+                  </div>
+                )}
+                {err && (
+                  <div
+                    role="alert"
                     style={{
                       display: "flex",
-                      alignItems: "center",
-                      gap: 16,
-                      padding: "18px 20px",
-                      borderRadius: 16,
-                      border: `2px solid ${C.line}`,
-                      background: "#fff",
-                      cursor: "pointer",
-                      textAlign: "left",
-                      width: "100%",
-                      fontFamily: "inherit",
-                      boxSizing: "border-box",
+                      gap: 10,
+                      alignItems: "flex-start",
+                      marginTop: 14,
+                      padding: "11px 13px",
+                      borderRadius: 11,
+                      background: C.redBg,
+                      border: "1px solid #f5cfc0",
+                      color: C.red,
+                      fontSize: 13,
+                      lineHeight: 1.5,
                     }}
                   >
-                    <span
-                      style={{
-                        width: 52,
-                        height: 52,
-                        borderRadius: 14,
-                        display: "grid",
-                        placeItems: "center",
-                        fontSize: 26,
-                        flexShrink: 0,
-                        background: r.tint,
-                      }}
-                    >
-                      {withIcons(r.icon, {
-                        size: 22,
-                        style: { verticalAlign: 0, color: r.tint.replace("rgba", "rgb").replace(/,\s*[\d.]+\)$/, ")") },
-                      })}
-                    </span>
-                    <span style={{ flex: 1, minWidth: 0 }}>
-                      <span
-                        style={{
-                          display: "block",
-                          fontWeight: 800,
-                          fontSize: 16,
-                          color: C.text,
-                        }}
-                      >
-                        {r.cardTitle}
-                      </span>
-                      <span
-                        style={{
-                          display: "block",
-                          fontSize: 13,
-                          color: C.muted,
-                          marginTop: 3,
-                          lineHeight: 1.4,
-                        }}
-                      >
-                        {r.cardDesc}
-                      </span>
-                    </span>
-                    <span
-                      className="tqaRoleArrow"
-                      style={{
-                        fontSize: 18,
-                        color: "#9ca3af",
-                        flexShrink: 0,
-                        transition: "color .15s, transform .15s",
-                      }}
-                    >
-                      →
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <div
-                style={{
-                  marginTop: 24,
-                  paddingTop: 20,
-                  borderTop: `1px solid ${C.line}`,
-                  textAlign: "center",
-                  fontSize: 12,
-                  color: "#9ca3af",
-                  lineHeight: 1.6,
-                }}
-              >
-                Need an account? Contact{" "}
-                <a
-                  href="mailto:ibnhosain014@gmail.com"
-                  style={{ color: C.emerald, fontWeight: 600 }}
-                >
-                  ibnhosain014@gmail.com
-                </a>{" "}
-                or{" "}
-                <a
-                  href="https://wa.me/8801402499027"
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: C.emerald, fontWeight: 600 }}
-                >
-                  WhatsApp
-                </a>
-                .
-                <br />
-                <button
-                  onClick={() => {
-                    setRole("director");
-                    setErr("");
-                  }}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: C.muted,
-                    fontSize: 12,
-                    cursor: "pointer",
-                    padding: 0,
-                    marginTop: 8,
-                    fontFamily: "inherit",
-                    textDecoration: "underline",
-                  }}
-                >
-                  Director login →
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              {/* ── ধাপ ২: আইডি ও পাসওয়ার্ড ── */}
-              <button
-                onClick={() => {
-                  setRole(null);
-                  setErr("");
-                }}
-                style={{
-                  background: "none",
-                  border: "none",
-                  color: C.muted,
-                  fontSize: 12.5,
-                  cursor: "pointer",
-                  padding: 0,
-                  marginBottom: 12,
-                  fontFamily: "inherit",
-                }}
-              >
-                {T("← ভূমিকা বদলান", "← Change role")}
-              </button>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  marginBottom: 16,
-                }}
-              >
-                <span style={{ fontSize: 30, color: C.emerald }}>
-                  {withIcons(ROLES.find((r) => r.key === role).icon)}
-                </span>
-                <div>
-                  <div
-                    style={{
-                      fontFamily: "'Playfair Display', Georgia, serif",
-                      fontWeight: 800,
-                      fontSize: 17,
-                      color: C.text,
-                    }}
-                  >
-                    {(ROLES.find((r) => r.key === role).cardTitle || ROLES.find((r) => r.key === role).label) + " Login"}
+                    <Ico e="⚠" size={17} style={{ verticalAlign: 0, marginTop: 1 }} />
+                    <div style={{ minWidth: 0 }}>
+                      {err}
+                      {wrongRole && (
+                        <div style={{ marginTop: 9 }}>
+                          <Btn
+                            type="button"
+                            sm
+                            kind="ghost"
+                            onClick={() => {
+                              const k = wrongRole;
+                              pick(k);
+                              go(k);
+                            }}
+                          >
+                            Log in as {roleOf(wrongRole).title}
+                          </Btn>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11.5, color: C.muted }}>
-                    {T("আপনার আইডি ও পাসওয়ার্ড দিন", "Enter your ID and password")}
-                  </div>
-                </div>
-              </div>
-              <label style={S.label}>{T("ID", "ID")}</label>
-              <input
-                style={{ ...S.input, width: "100%", boxSizing: "border-box" }}
-                value={u}
-                onChange={(e) => setU(e.target.value)}
-                placeholder={T(
-                  "আইডি / ইমেইল / মোবাইল নম্বর",
-                  "ID / Email / Mobile number",
                 )}
-                autoFocus
-              />
-              <div style={{ height: 12 }} />
-              <label style={S.label}>{T("Password", "Password")}</label>
-              <div style={{ position: "relative" }}>
-                <input
+                <Btn
+                  type="submit"
+                  disabled={busy}
                   style={{
-                    ...S.input,
                     width: "100%",
-                    boxSizing: "border-box",
-                    paddingRight: 44,
-                  }}
-                  type={showPass ? "text" : "password"}
-                  value={p}
-                  onChange={(e) => setP(e.target.value)}
-                  placeholder="••••••••"
-                  onKeyDown={(e) => e.key === "Enter" && go()}
-                />
-                <button
-                  onClick={() => setShowPass((s) => !s)}
-                  title={T(
-                    showPass ? "Hide password" : "Show password",
-                    showPass ? "Hide password" : "Show password",
-                  )}
-                  aria-label={T(
-                    showPass ? "Hide password" : "Show password",
-                    showPass ? "Hide password" : "Show password",
-                  )}
-                  style={{
-                    position: "absolute",
-                    right: 10,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    fontSize: 17,
-                    padding: 2,
-                    lineHeight: 1,
+                    justifyContent: "center",
+                    marginTop: 18,
+                    padding: "12px 17px",
+                    fontSize: 15,
+                    opacity: busy ? 0.7 : 1,
+                    cursor: busy ? "wait" : "pointer",
                   }}
                 >
-                  {withIcons(showPass ? "🙈" : "👁️")}
-                </button>
-              </div>
-              {err && (
-                <div style={{ color: C.red, fontSize: 12.5, marginTop: 8 }}>
-                  {err}
+                  {busy ? "Checking…" : "Log in"}
+                </Btn>
+                <div style={{ marginTop: 16, textAlign: "center", fontSize: 12.8, color: C.muted }}>
+                  Forgot your password?{" "}
+                  <a href={forgotHref} target="_blank" rel="noreferrer" style={{ color: C.emerald, fontWeight: 600 }}>
+                    Ask us on WhatsApp
+                  </a>
                 </div>
-              )}
-              <Btn
-                style={{
-                  width: "100%",
-                  justifyContent: "center",
-                  marginTop: 16,
-                  opacity: busy || !u.trim() || !p ? 0.55 : 1,
-                }}
-                disabled={busy || !u.trim() || !p}
-                onClick={go}
-              >
-                {busy ? T("যাচাই হচ্ছে…", "Verifying…") : T("লগ ইন করুন", "Log In")}
-              </Btn>
-            </>
-          )}
+              </form>
+            )}
+          </div>
+          <InstallBanner />
         </div>
       </div>
     </div>
