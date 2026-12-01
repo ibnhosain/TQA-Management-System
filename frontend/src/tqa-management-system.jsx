@@ -26643,167 +26643,448 @@ function FamilySwitcherBar({ user }) {
 }
 
 /* ═══════════════ শিক্ষক তালিকা ═══════════════ */
-function AllTeachersView({ user, courses }) {
+function AllTeachersView({ user, courses = [] }) {
   const isDir = user?.role === "director";
   const [teachers, setTeachers] = useState([]);
+  const [students, setStudents] = useState([]); // কার কাছে কতজন পড়ে — গুনতে
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [sel, setSel] = useState(null);    // detail modal
-  const [edit, setEdit] = useState(null);  // edit form
+  const [sel, setSel] = useState(null); // ডিটেইল
+  const [edit, setEdit] = useState(null); // এডিট ফর্ম
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-
-  const notice = (t) => { setMsg(t); setTimeout(() => setMsg(""), 4000); };
 
   const load = async () => {
     setLoading(true);
-    try { setTeachers(await api.allTeachers()); } catch { }
+    try {
+      setTeachers(await api.allTeachers());
+    } catch {
+      /* নেট না থাকলে আগের তালিকাই থাকে */
+    }
     setLoading(false);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api
+      .allStudents()
+      .then((d) => setStudents(d || []))
+      .catch(() => {});
+  }, []);
 
-  const filtered = teachers.filter(t =>
-    !search || t.name_bn?.toLowerCase().includes(search.toLowerCase()) ||
-    t.username?.toLowerCase().includes(search.toLowerCase()) ||
-    t.phone?.includes(search)
-  );
+  const coursesOf = (t) => courses.filter((c) => String(c.teacherId || "") === String(t.id));
+  /* উস্তাদের শিক্ষার্থী: যার নিজের উস্তাদ তিনি, অথবা যার নিজের উস্তাদ বসানো
+     নেই কিন্তু তাঁর কোর্সে পড়ে (সার্ভারও উস্তাদকে এভাবেই তালিকা দেয়) */
+  const studentsOf = (t) => {
+    const mine = new Set(coursesOf(t).flatMap((c) => (c.studentIds || []).map(String)));
+    return students.filter((s) => (s.teacher ? String(s.teacher) === String(t.id) : mine.has(String(s.id))));
+  };
+  const needle = search.trim().toLowerCase();
+  const filtered = teachers
+    .filter(
+      (t) =>
+        !needle ||
+        [t.name_bn, t.username, t.phone, t.email, t.sub_title].some((v) => String(v || "").toLowerCase().includes(needle)),
+    )
+    .sort((a, b) => String(a.name_bn || "").localeCompare(String(b.name_bn || "")));
+  const teaching = teachers.filter((t) => coursesOf(t).length > 0 || studentsOf(t).length > 0);
+  const taught = new Set(teachers.flatMap((t) => studentsOf(t).map((s) => String(s.id))));
+  const payroll = teachers.reduce((a, t) => a + (+t.monthly_salary || 0), 0);
 
-  const blankEdit = () => ({
-    id: null, name: "", user: "", pass: "", phone: "",
-    email: "", sub: "", salary: "", phone_iso: "+880",
-  });
+  const blankEdit = () => ({ id: null, name: "", user: "", pass: genPass(), origPass: "", phone: "", email: "", sub: "", salary: "" });
   const toEdit = (t) => ({
-    id: t.id, name: t.name_bn || "", user: t.username || "",
-    pass: t.plain_password ? "••••" : "", phone: t.phone || "",
-    email: t.email || "", sub: t.sub_title || "",
-    salary: t.monthly_salary || "", phone_iso: "",
+    id: t.id,
+    name: t.name_bn || "",
+    user: t.username || "",
+    pass: t.plain_password || "",
+    origPass: t.plain_password || "",
+    phone: t.phone || "",
+    email: t.email || "",
+    sub: t.sub_title || "",
+    salary: t.monthly_salary || "",
   });
 
   const saveEdit = async () => {
-    if (!edit.name || !edit.user) return notice("Please enter a name and ID.");
+    if (!edit.name || !edit.user) return notice("Please enter a name and login ID.");
     setSaving(true);
     try {
       const payload = {
-        username: edit.user, name_bn: edit.name, role: "teacher",
-        phone: edit.phone, email: edit.email, sub_title: edit.sub,
+        username: edit.user,
+        name_bn: edit.name,
+        role: "teacher",
+        phone: edit.phone,
+        email: edit.email,
+        sub_title: edit.sub,
         monthly_salary: +edit.salary || 0,
-        ...(edit.pass && edit.pass !== "••••" ? { password: edit.pass } : {}),
+        // পাসওয়ার্ড কেবল বদলালে যায় (ফাঁকা রাখলে আগেরটাই থাকে)
+        ...(edit.pass && edit.pass !== edit.origPass ? { password: edit.pass } : {}),
       };
       await api.saveUser(payload, edit.id || undefined);
       await load();
       setEdit(null);
-      notice("✔ Saved.");
+      notice(`✔ ${edit.name} saved.`);
     } catch (e) {
-      notice(e?.data?.detail || e?.data?.username?.[0] || "Could not save");
-    } finally { setSaving(false); }
+      notice(e?.data?.detail || e?.data?.username?.[0] || e?.data?.error || e?.message || "Could not save");
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const delTeacher = async (id) => {
-    if (!window.confirm("Delete this teacher's account?")) return;
-    try { await api.deleteUser(id); await load(); setSel(null); notice("Deleted."); }
-    catch (e) { notice(e?.data?.detail || "Could not delete"); }
+  const delTeacher = (t) =>
+    askConfirm(`Delete ${t.name_bn}'s account? They will no longer be able to log in.`, async () => {
+      try {
+        await api.deleteUser(t.id);
+        await load();
+        setSel(null);
+        notice(`✔ ${t.name_bn} has been deleted.`);
+      } catch (e) {
+        notice(`Could not delete ${t.name_bn} — ` + (e?.data?.detail || e?.data?.error || e?.message || "Please try again"));
+      }
+    });
+
+  const copyLogin = (t) =>
+    (navigator.clipboard ? navigator.clipboard.writeText(`ID: ${t.username}\nPassword: ${t.plain_password}`) : Promise.reject()).then(
+      () => notice(`✔ ${t.name_bn}'s login copied`),
+      () => notice("Could not copy — please select and copy by hand."),
+    );
+  const phoneDigits = (p) => String(p || "").replace(/\D/g, "");
+  const waLink = (t) =>
+    phoneDigits(t.phone) ? (
+      <a
+        href={`https://wa.me/${phoneDigits(t.phone)}`}
+        target="_blank"
+        rel="noreferrer"
+        title={`Message ${t.name_bn} on WhatsApp`}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 6,
+          padding: "6px 12px",
+          borderRadius: 10,
+          background: "#25D366",
+          color: "#fff",
+          fontSize: 12.5,
+          fontWeight: 700,
+          textDecoration: "none",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <Ico e="💬" size={14} style={{ verticalAlign: 0 }} /> WhatsApp
+      </a>
+    ) : null;
+  const chip = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 5,
+    fontSize: 12,
+    fontWeight: 600,
+    padding: "3px 9px",
+    borderRadius: 99,
+    background: "#f1f5f3",
+    color: "#475569",
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  };
+  const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12.5, fontWeight: 600, color: C.text, overflowWrap: "anywhere" };
+  const TONE = "#475569";
+
+  const detail = (t) => {
+    const cs = coursesOf(t);
+    const st = studentsOf(t);
+    const field = (icon, k, v) => (
+      <div style={{ padding: "10px 12px", borderRadius: 12, background: "#f7f9f8", border: `1px solid ${C.line}`, minWidth: 0 }}>
+        <div style={{ fontSize: 11.5, fontWeight: 600, color: C.muted, display: "flex", alignItems: "center", gap: 5 }}>
+          <Ico e={icon} size={13} style={{ verticalAlign: 0 }} /> {k}
+        </div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: C.text, marginTop: 3, overflowWrap: "anywhere" }}>
+          {v || <span style={{ color: C.muted, fontWeight: 400 }}>—</span>}
+        </div>
+      </div>
+    );
+    return (
+      <Modal title={`Details — ${t.name_bn}`} onClose={() => setSel(null)} wide>
+        <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", padding: 14, borderRadius: 14, background: "#f4f7f5", border: `1px solid ${C.line}` }}>
+          <Initials name={t.name_bn} size={54} tone={C.emerald} />
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontWeight: 700, fontSize: 18, color: C.text, lineHeight: 1.3 }}>{t.name_bn}</div>
+            <div style={{ fontSize: 13, color: C.muted, marginTop: 3 }}>{t.sub_title || "Teacher"}</div>
+          </div>
+          {waLink(t)}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 8, marginTop: 12 }}>
+          {field("📞", "Phone", t.phone)}
+          {field(
+            "📧",
+            "Email",
+            t.email ? (
+              <a
+                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(t.email)}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: C.emerald, fontWeight: 600 }}
+                title="Compose a new mail in Gmail"
+              >
+                {t.email}
+              </a>
+            ) : "",
+          )}
+          {field("💵", "Monthly salary", +t.monthly_salary ? money(t.monthly_salary, "BDT") : "")}
+          {field("🔑", "Login ID", <span style={mono}>{t.username}</span>)}
+          {isDir && field("🔒", "Password", t.plain_password ? <span style={mono}>{t.plain_password}</span> : "")}
+        </div>
+
+        <div style={{ fontWeight: 700, fontSize: 14, color: C.text, margin: "16px 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
+          <Ico e="📚" size={16} style={{ verticalAlign: 0, color: C.emerald }} /> Courses ({cs.length})
+        </div>
+        {cs.length === 0 ? (
+          <div style={{ fontSize: 13, color: C.muted }}>Not the main teacher of any course</div>
+        ) : (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {cs.map((c) => (
+              <span key={c.id} style={{ ...chip, background: (c.color || C.emerald) + "16", color: c.color || C.emerald }}>
+                <Ico e="📖" size={13} style={{ verticalAlign: 0 }} /> {c.name}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div style={{ fontWeight: 700, fontSize: 14, color: C.text, margin: "16px 0 8px", display: "flex", alignItems: "center", gap: 7 }}>
+          <Ico e="👥" size={16} style={{ verticalAlign: 0, color: C.emerald }} /> Students ({st.length})
+        </div>
+        {st.length === 0 ? (
+          <div style={{ fontSize: 13, color: C.muted }}>No students yet</div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 6 }}>
+            {st.map((s) => (
+              <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "7px 10px", borderRadius: 10, border: `1px solid ${C.line}`, minWidth: 0 }}>
+                <Initials name={s.name || s.name_bn} size={26} tone={TONE} />
+                <span style={{ fontSize: 13, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name || s.name_bn}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isDir && (
+          <div style={{ display: "flex", gap: 8, marginTop: 18 }}>
+            <Btn
+              kind="soft"
+              onClick={() => {
+                setEdit(toEdit(t));
+                setSel(null);
+              }}
+              style={{ flex: 1, justifyContent: "center" }}
+            >
+              ✏️ Edit
+            </Btn>
+            <Btn kind="danger" onClick={() => delTeacher(t)}>
+              🗑 Delete
+            </Btn>
+          </div>
+        )}
+      </Modal>
+    );
   };
 
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <h2 style={{ margin: 0 }}>Teachers</h2>
-        {isDir && (
-          <Btn sm onClick={() => setEdit(blankEdit())}>+ New teacher</Btn>
-        )}
-      </div>
-      {msg && <div style={{ background: "#e6f4ea", padding: "8px 12px", borderRadius: 8, marginBottom: 12, color: "#1a5c3a" }}>{msg}</div>}
-      <input value={search} onChange={e => setSearch(e.target.value)}
-        placeholder="Search by name or ID…"
-        style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: "1px solid #ccc", marginBottom: 14, fontSize: 14 }} />
-      {loading ? <p>Loading…</p> : filtered.length === 0 ? <p>No teachers found.</p> : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {filtered.map(t => (
-            <div key={t.id} onClick={() => setSel(t)}
-              style={{ background: "var(--clr-surface,#f8faf9)", border: "1px solid #dde8e2",
-                borderRadius: 10, padding: "12px 16px", cursor: "pointer",
-                display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 15 }}>{t.name_bn}</div>
-                <div style={{ fontSize: 13, color: "#6b7c73", marginTop: 2 }}>
-                  {[t.sub_title, t.phone].filter(Boolean).join(" · ") || t.username}
+    <Section
+      title="Teachers"
+      sub="Everyone who teaches — their courses, students, contact and login"
+      action={isDir && <Btn onClick={() => setEdit(blankEdit())}>➕ New teacher</Btn>}
+    >
+      {loading && teachers.length === 0 && <Loader text="Loading teachers" />}
+
+      {!loading && teachers.length === 0 && (
+        <EmptyState
+          icon="👳"
+          title="No teachers yet"
+          text="Add a teacher, then choose them for a course on the Courses page."
+          action={isDir && <Btn onClick={() => setEdit(blankEdit())}>➕ New teacher</Btn>}
+        />
+      )}
+
+      {teachers.length > 0 && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 14 }}>
+            <Stat
+              icon="👳"
+              label="Teachers"
+              value={String(teachers.length)}
+              note={teaching.length === teachers.length ? "All are teaching" : `${teachers.length - teaching.length} without a course or student`}
+              accent={teaching.length === teachers.length ? C.emerald : C.gold}
+            />
+            <Stat icon="👥" label="Students taught" value={String(taught.size)} note={`${students.length} students in total`} accent={C.blue} />
+            {isDir && <Stat icon="💵" label="Monthly salaries" value={money(payroll, "BDT")} note="All teachers together" accent={C.gold} />}
+          </div>
+
+          {teachers.length > 4 && (
+            <input
+              style={{ ...S.input, maxWidth: 340, marginBottom: 14 }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, ID, phone or subject"
+            />
+          )}
+
+          {filtered.length === 0 && <EmptyState icon="🔍" title="No match" text="Try another name, ID or phone." />}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))", gap: 12 }}>
+            {filtered.map((t) => {
+              const cs = coursesOf(t);
+              const n = studentsOf(t).length;
+              return (
+                <div key={t.id} style={{ ...S.card, padding: 0, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0 }}>
+                  <div style={{ padding: 14, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, flex: 1, alignContent: "start" }}>
+                    <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                      <Initials name={t.name_bn} size={44} tone={C.emerald} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 15.5, color: C.text, lineHeight: 1.3, overflowWrap: "anywhere" }}>{t.name_bn}</div>
+                        <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>{t.sub_title || "Teacher"}</div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {cs.map((c) => (
+                        <span key={c.id} style={{ ...chip, background: (c.color || C.emerald) + "16", color: c.color || C.emerald }} title={c.name}>
+                          <Ico e="📖" size={13} style={{ verticalAlign: 0 }} /> {c.name}
+                        </span>
+                      ))}
+                      <span style={chip}>
+                        <Ico e="👥" size={13} style={{ verticalAlign: 0 }} /> {n} {n === 1 ? "student" : "students"}
+                      </span>
+                      {cs.length === 0 && n === 0 && (
+                        <Tag color={C.gold} bg={C.amberBg}>
+                          ⚠️ No course yet
+                        </Tag>
+                      )}
+                    </div>
+
+                    {(t.phone || t.email) && (
+                      <div style={{ display: "grid", gap: 4, fontSize: 13, color: C.text }}>
+                        {t.phone && (
+                          <span style={{ display: "flex", gap: 7, alignItems: "center", minWidth: 0 }}>
+                            <Ico e="📞" size={14} style={{ verticalAlign: 0, color: C.muted, flexShrink: 0 }} /> {t.phone}
+                          </span>
+                        )}
+                        {t.email && (
+                          <span style={{ display: "flex", gap: 7, alignItems: "center", minWidth: 0 }}>
+                            <Ico e="📧" size={14} style={{ verticalAlign: 0, color: C.muted, flexShrink: 0 }} />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.email}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "7px 8px 7px 10px", borderRadius: 10, background: "#f6f8f7", border: `1px solid ${C.line}`, fontSize: 12.5, minWidth: 0 }}>
+                      <Ico e="🔑" size={14} style={{ verticalAlign: 0, color: C.muted, flexShrink: 0 }} />
+                      <div style={{ flex: 1, minWidth: 0, display: "flex", gap: "2px 12px", flexWrap: "wrap" }}>
+                        <span>
+                          <span style={{ color: C.muted }}>ID </span>
+                          <span style={mono}>{t.username}</span>
+                        </span>
+                        {isDir && t.plain_password && (
+                          <span>
+                            <span style={{ color: C.muted }}>Password </span>
+                            <span style={mono}>{t.plain_password}</span>
+                          </span>
+                        )}
+                      </div>
+                      {isDir && t.plain_password && (
+                        <button
+                          onClick={() => copyLogin(t)}
+                          title="Copy ID and password"
+                          aria-label={`Copy ${t.name_bn}'s login`}
+                          style={{ border: `1px solid ${C.line}`, background: "#fff", borderRadius: 8, cursor: "pointer", color: C.emerald, padding: "4px 7px", display: "grid", placeItems: "center", flexShrink: 0 }}
+                        >
+                          <Ico e="📋" size={14} style={{ verticalAlign: 0 }} />
+                        </button>
+                      )}
+                    </div>
+
+                    {+t.monthly_salary > 0 && (
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+                        <span style={{ color: C.muted }}>Salary</span>
+                        <b style={{ color: C.text }}>{money(t.monthly_salary, "BDT")}</b>
+                        <span style={{ color: C.muted }}>/ month</span>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, padding: "10px 14px", borderTop: `1px solid ${C.line}`, background: "#fafcfb", flexWrap: "wrap" }}>
+                    {waLink(t)}
+                    <Btn sm kind="ghost" onClick={() => setSel(t)} style={{ flex: 1, justifyContent: "center" }}>
+                      📋 Details
+                    </Btn>
+                    {isDir && (
+                      <>
+                        <Btn sm kind="soft" onClick={() => setEdit(toEdit(t))}>
+                          ✏️ Edit
+                        </Btn>
+                        <Btn sm kind="danger" title={`Delete ${t.name_bn}`} onClick={() => delTeacher(t)} style={{ padding: "6px 10px" }}>
+                          🗑
+                        </Btn>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <span style={{ fontSize: 20 }}>›</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ডিটেইল মোডাল */}
-      {sel && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={() => setSel(null)}>
-          <div onClick={e => e.stopPropagation()}
-            style={{ background: "#fff", borderRadius: 14, padding: 24, width: "min(calc(95vw / var(--tqa-z, 1)),460px)", maxHeight: "calc(85vh / var(--tqa-z, 1))", overflowY: "auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
-              <h3 style={{ margin: 0 }}>{sel.name_bn}</h3>
-              <button onClick={() => setSel(null)} style={{ border: "none", background: "none", fontSize: 20, cursor: "pointer" }}><Ico e="✕" /></button>
-            </div>
-            <table style={{ width: "100%", fontSize: 14, borderCollapse: "collapse" }}>
-              {[
-                ["ID", sel.username],
-                ["Subject", sel.sub_title],
-                ["Phone", sel.phone],
-                ["Email", sel.email],
-                ["Salary", sel.monthly_salary ? `৳${sel.monthly_salary}` : "—"],
-                isDir && sel.plain_password ? ["Password", sel.plain_password] : null,
-              ].filter(Boolean).map(([k, v]) => (
-                <tr key={k} style={{ borderBottom: "1px solid #eee" }}>
-                  <td style={{ padding: "7px 0", color: "#6b7c73", width: "40%" }}>{k}</td>
-                  <td style={{ padding: "7px 0", fontWeight: 500 }}>{v || "—"}</td>
-                </tr>
-              ))}
-            </table>
-            {isDir && (
-              <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
-                <Btn sm onClick={() => { setEdit(toEdit(sel)); setSel(null); }}>Edit</Btn>
-                <Btn sm kind="danger" onClick={() => delTeacher(sel.id)}>Delete</Btn>
-              </div>
-            )}
+              );
+            })}
           </div>
-        </div>
+        </>
       )}
 
-      {/* এডিট ফর্ম */}
+      {sel && detail(sel)}
+
       {edit && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={() => setEdit(null)}>
-          <div onClick={e => e.stopPropagation()}
-            style={{ background: "#fff", borderRadius: 14, padding: 24, width: "min(calc(95vw / var(--tqa-z, 1)),480px)", maxHeight: "calc(85vh / var(--tqa-z, 1))", overflowY: "auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
-              <h3 style={{ margin: 0 }}>{edit.id ? "Edit teacher" : "New teacher"}</h3>
-              <button onClick={() => setEdit(null)} style={{ border: "none", background: "none", fontSize: 20, cursor: "pointer" }}><Ico e="✕" /></button>
+        <Modal title={edit.id ? `✏️ Edit — ${edit.name || "teacher"}` : "➕ New teacher"} onClose={() => setEdit(null)} wide>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+            <div>
+              <label style={S.label}>Name</label>
+              <input style={S.input} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Full name" />
             </div>
-            {[
-              ["Name", "name", "text", "Full name in Bengali"],
-              ["Login ID", "user", "text", "username"],
-              ["Password", "pass", "text", "Leave blank to keep unchanged"],
-              ["Phone", "phone", "text", "+880XXXXXXXXX"],
-              ["Email", "email", "email", ""],
-              ["Subject/Title", "sub", "text", "e.g. Quran & Tajweed"],
-              ["Monthly salary (৳)", "salary", "number", "0"],
-            ].map(([lbl, key, type, ph]) => (
-              <div key={key} style={{ marginBottom: 12 }}>
-                <label style={{ fontSize: 13, display: "block", marginBottom: 4 }}>{lbl}</label>
-                <input type={type} value={edit[key]} placeholder={ph}
-                  onChange={e => setEdit(prev => ({ ...prev, [key]: e.target.value }))}
-                  style={{ width: "100%", padding: "8px 10px", borderRadius: 7, border: "1px solid #ccc", fontSize: 14 }} />
+            <div>
+              <label style={S.label}>Subject / title</label>
+              <input style={S.input} value={edit.sub} onChange={(e) => setEdit({ ...edit, sub: e.target.value })} placeholder="e.g. Quran & Tajweed" />
+            </div>
+            <div>
+              <label style={S.label}>Phone (WhatsApp)</label>
+              <input style={S.input} type="tel" value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} placeholder="e.g. 8801712345678" />
+            </div>
+            <div>
+              <label style={S.label}>Email</label>
+              <input style={S.input} type="email" value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} />
+            </div>
+            <div>
+              <label style={S.label}>Login ID</label>
+              <input style={S.input} value={edit.user} onChange={(e) => setEdit({ ...edit, user: e.target.value })} placeholder="username" />
+            </div>
+            <div>
+              <label style={S.label}>Password</label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  style={{ ...S.input, flex: 1, minWidth: 0 }}
+                  value={edit.pass}
+                  onChange={(e) => setEdit({ ...edit, pass: e.target.value })}
+                  placeholder={edit.id ? "Leave blank to keep the same" : ""}
+                />
+                <Btn kind="soft" sm title="Make a new password" onClick={() => setEdit({ ...edit, pass: genPass() })}>
+                  🎲
+                </Btn>
               </div>
-            ))}
-            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
-              <Btn onClick={saveEdit} disabled={saving}>{saving ? "Saving…" : "Save"}</Btn>
-              <Btn kind="soft" onClick={() => setEdit(null)}>Cancel</Btn>
+            </div>
+            <div>
+              <label style={S.label}>Monthly salary (৳)</label>
+              <input style={S.input} type="number" value={edit.salary} onChange={(e) => setEdit({ ...edit, salary: e.target.value })} placeholder="0" />
             </div>
           </div>
-        </div>
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 10 }}>
+            <Ico e="💡" /> Choose which courses they teach on the Courses page; choose each student's teacher on All Students.
+          </div>
+          <Btn style={{ marginTop: 16, width: "100%", justifyContent: "center", opacity: saving ? 0.7 : 1 }} disabled={saving} onClick={saveEdit}>
+            {saving ? "Saving…" : edit.id ? "💾 Save changes" : "➕ Add teacher"}
+          </Btn>
+        </Modal>
       )}
-    </div>
+    </Section>
   );
 }
 
