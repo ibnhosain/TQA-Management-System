@@ -27096,116 +27096,311 @@ function LoginSendView({ user }) {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState(new Set());
-  const [sending, setSending] = useState(null);
+  const [sent, setSent] = useState(new Set()); // এই বসায় যাদের WhatsApp খোলা হয়েছে
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null); // কার মেসেজ খোলা
+  /* একসাথে অনেকজন: ব্রাউজার একটা ক্লিকে কেবল একটা নতুন ট্যাব খুলতে দেয় —
+     আগে setTimeout দিয়ে পরপর খোলা হতো, তাই প্রথমটা ছাড়া বাকিগুলো আটকে যেত।
+     এখন সারি: প্রতি ক্লিকে একজনের WhatsApp খোলে, তারপর পরেরজন। */
+  const [queue, setQueue] = useState(null); // { ids: [], i }
 
   useEffect(() => {
     if (!isDir) return;
     setLoading(true);
     Promise.all([api.allTeachers(), api.allStudents()])
-      .then(([t, s]) => { setTeachers(t); setStudents(s); })
+      .then(([t, s]) => {
+        setTeachers(t || []);
+        setStudents(s || []);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [isDir]);
 
-  const list = tab === "teachers" ? teachers : students;
-  const eligible = list.filter(u => u.username && u.plain_password && (tab === "teachers" ? u.phone : (u.phone || u.guardian_phone)));
-
-  const allSel = eligible.length > 0 && eligible.every(u => selected.has(u.id));
-  const toggleAll = () => {
-    if (allSel) setSelected(new Set());
-    else setSelected(new Set(eligible.map(u => u.id)));
+  const isT = tab === "teachers";
+  const phoneOf = (u) => String((isT ? u.phone : u.guardian_phone || u.phone) || "").replace(/\D/g, "");
+  const list = (isT ? teachers : students).slice().sort((a, b) => String(a.name_bn || "").localeCompare(String(b.name_bn || "")));
+  const missing = (u) => [!u.plain_password && "No password saved", !phoneOf(u) && "No WhatsApp number"].filter(Boolean);
+  const eligible = list.filter((u) => u.username && missing(u).length === 0);
+  const blocked = list.filter((u) => !u.username || missing(u).length > 0);
+  const needle = q.trim().toLowerCase();
+  const match = (u) => !needle || [u.name_bn, u.username, u.guardian, u.phone].some((v) => String(v || "").toLowerCase().includes(needle));
+  const shown = eligible.filter(match);
+  const allSel = shown.length > 0 && shown.every((u) => selected.has(u.id));
+  const toggleAll = () => setSelected(allSel ? new Set() : new Set(shown.map((u) => u.id)));
+  const switchTab = (t) => {
+    setTab(t);
+    setSelected(new Set());
+    setQueue(null);
+    setOpen(null);
   };
 
   const msgFor = (u) => {
     const name = u.name_bn || u.username;
-    return tab === "teachers"
+    return isT
       ? `Assalamu Alaikum ${name},\n\nYour login details for Tarbiyatul Quran Academy:\nID: ${u.username}\nPassword: ${u.plain_password}\n\nPortal: ${window.location.origin}`
       : `Assalamu Alaikum ${u.guardian || name},\n\nLogin details for ${name}'s portal:\nID: ${u.username}\nPassword: ${u.plain_password}\n\nPortal: ${window.location.origin}`;
   };
-
   const sendOne = (u) => {
-    const phone = tab === "teachers" ? u.phone : (u.guardian_phone || u.phone);
-    if (!phone) return;
-    const num = phone.replace(/\D/g, "");
-    const text = encodeURIComponent(msgFor(u));
-    setSending(u.id);
-    window.open(`https://wa.me/${num}?text=${text}`, "_blank");
-    setTimeout(() => setSending(null), 1500);
+    const num = phoneOf(u);
+    if (!num) return;
+    window.open(`https://wa.me/${num}?text=${encodeURIComponent(msgFor(u))}`, "_blank");
+    setSent((prev) => new Set(prev).add(u.id));
+  };
+  const copyMsg = (u) =>
+    (navigator.clipboard ? navigator.clipboard.writeText(msgFor(u)) : Promise.reject()).then(
+      () => notice(`✔ Message for ${u.name_bn || u.username} copied`),
+      () => notice("Could not copy — please select and copy by hand."),
+    );
+  const startQueue = () => {
+    const ids = shown.filter((u) => selected.has(u.id)).map((u) => u.id);
+    if (ids.length) setQueue({ ids, i: 0 });
+  };
+  const qUser = queue ? list.find((u) => u.id === queue.ids[queue.i]) : null;
+  const sendNext = () => {
+    if (qUser) sendOne(qUser);
+    const i = queue.i + 1;
+    if (i >= queue.ids.length) {
+      setQueue(null);
+      setSelected(new Set());
+      notice(`✔ WhatsApp opened for all ${queue.ids.length}. Press Send in each chat.`);
+    } else setQueue({ ...queue, i });
+  };
+  const skipNext = () => {
+    const i = queue.i + 1;
+    if (i >= queue.ids.length) setQueue(null);
+    else setQueue({ ...queue, i });
   };
 
-  const sendAll = () => {
-    const toSend = eligible.filter(u => selected.has(u.id));
-    let i = 0;
-    function next() {
-      if (i >= toSend.length) return;
-      const u = toSend[i++];
-      const phone = tab === "teachers" ? u.phone : (u.guardian_phone || u.phone);
-      if (!phone) { next(); return; }
-      const num = phone.replace(/\D/g, "");
-      const text = encodeURIComponent(msgFor(u));
-      window.open(`https://wa.me/${num}?text=${text}`, "_blank");
-      setTimeout(next, 1500);
-    }
-    next();
-  };
+  const mono = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: 12.5, fontWeight: 600, color: C.text };
+  const waBtn = (u, label = "WhatsApp") => (
+    <button
+      onClick={() => sendOne(u)}
+      title={`Open WhatsApp to +${phoneOf(u)}`}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "6px 12px",
+        borderRadius: 10,
+        border: "none",
+        background: "#25D366",
+        color: "#fff",
+        fontSize: 12.5,
+        fontWeight: 700,
+        cursor: "pointer",
+        fontFamily: "inherit",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <Ico e="💬" size={14} style={{ verticalAlign: 0 }} /> {label}
+    </button>
+  );
 
-  if (!isDir) return <p>Director only.</p>;
+  if (!isDir) return <EmptyState icon="🔒" title="Director only" text="Only the director can send login details." />;
 
   return (
-    <div>
-      <h2 style={{ marginTop: 0, marginBottom: 16 }}>Send Login Info</h2>
-      <div style={{ display: "flex", gap: 10, marginBottom: 18 }}>
-        {["teachers", "students"].map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            style={{ padding: "7px 20px", borderRadius: 20, border: "none", cursor: "pointer",
-              background: tab === t ? "var(--clr-primary,#1a5c3a)" : "#e8f0eb",
-              color: tab === t ? "#fff" : "#2d5438", fontWeight: tab === t ? 600 : 400 }}>
-            {t === "teachers" ? "Teacher" : "Student"}
-          </button>
-        ))}
+    <Section title="Send Login Info" sub="Send each teacher or guardian their ID and password on WhatsApp">
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+        <div className="tqa-seg" role="tablist" aria-label="Who">
+          {[
+            ["teachers", "Teachers", teachers.length],
+            ["students", "Students", students.length],
+          ].map(([k, l, n]) => (
+            <button key={k} className={tab === k ? "on" : ""} onClick={() => switchTab(k)}>
+              {l} <span style={{ opacity: 0.7 }}>{n}</span>
+            </button>
+          ))}
+        </div>
+        <input
+          style={{ ...S.input, flex: 1, minWidth: 180, maxWidth: 320 }}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={isT ? "Search name or ID" : "Search name, guardian or ID"}
+        />
       </div>
-      {loading ? <p>Loading…</p> : eligible.length === 0 ? (
-        <p style={{ color: "#6b7c73" }}>No one eligible to send to (missing phone or password).</p>
-      ) : (
+
+      {loading && <Loader text="Loading people" />}
+
+      {!loading && (
         <>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 14 }}>
-              <input type="checkbox" checked={allSel} onChange={toggleAll} />
-              Select all
-            </label>
-            <Btn sm onClick={sendAll} disabled={selected.size === 0}>
-              📤 Send to all selected ({selected.size})
-            </Btn>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {eligible.map(u => (
-              <div key={u.id} style={{ background: "var(--clr-surface,#f8faf9)", border: "1px solid #dde8e2",
-                borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-                <input type="checkbox" checked={selected.has(u.id)}
-                  onChange={() => setSelected(prev => {
-                    const s = new Set(prev);
-                    s.has(u.id) ? s.delete(u.id) : s.add(u.id);
-                    return s;
-                  })} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{u.name_bn || u.username}</div>
-                  <div style={{ fontSize: 12, color: "#6b7c73" }}>
-                    ID: {u.username} · Pass: {u.plain_password}
-                    {tab === "students" && u.guardian && ` · Guardian: ${u.guardian}`}
-                  </div>
+          {queue && qUser && (
+            <div
+              style={{
+                ...S.card,
+                padding: 14,
+                marginBottom: 14,
+                border: `1px solid ${C.emerald}40`,
+                background: C.greenBg,
+                display: "flex",
+                gap: 12,
+                alignItems: "center",
+                flexWrap: "wrap",
+                position: "sticky",
+                top: 72,
+                zIndex: 5,
+              }}
+            >
+              <Initials name={qUser.name_bn} size={40} />
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <div style={{ fontSize: 12, color: C.muted, fontWeight: 600 }}>
+                  Sending {queue.i + 1} of {queue.ids.length}
                 </div>
-                <button onClick={() => sendOne(u)} disabled={sending === u.id}
-                  style={{ background: "#25d366", color: "#fff", border: "none",
-                    borderRadius: 8, padding: "6px 12px", fontSize: 13, cursor: "pointer",
-                    opacity: sending === u.id ? .6 : 1 }}>
-                  {withIcons(sending === u.id ? "Opening…" : "📲 WhatsApp")}
-                </button>
+                <div style={{ fontWeight: 700, color: C.text, fontSize: 15 }}>
+                  {qUser.name_bn}
+                  {!isT && qUser.guardian && <span style={{ fontWeight: 400, color: C.muted, fontSize: 13 }}> · to {qUser.guardian}</span>}
+                </div>
+                <div style={{ height: 5, borderRadius: 99, background: "#fff", marginTop: 6, overflow: "hidden" }}>
+                  <div style={{ width: `${(queue.i / queue.ids.length) * 100}%`, height: "100%", background: C.emerald, transition: "width .3s" }} />
+                </div>
               </div>
-            ))}
-          </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {waBtn(qUser, queue.i + 1 < queue.ids.length ? "Open WhatsApp, then next" : "Open WhatsApp")}
+                <Btn sm kind="ghost" onClick={skipNext}>
+                  Skip
+                </Btn>
+                <Btn sm kind="ghost" onClick={() => setQueue(null)}>
+                  Stop
+                </Btn>
+              </div>
+            </div>
+          )}
+
+          {eligible.length === 0 ? (
+            <EmptyState
+              icon="📲"
+              title="No one to send to yet"
+              text={`Every ${isT ? "teacher" : "student"} needs a saved password and a WhatsApp number — see the list below.`}
+            />
+          ) : (
+            <>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13.5, fontWeight: 600, color: C.text }}>
+                  <input type="checkbox" checked={allSel} onChange={toggleAll} style={{ width: 16, height: 16, accentColor: C.emerald }} />
+                  Select all ({shown.length})
+                </label>
+                <span style={{ fontSize: 12.5, color: C.muted }}>
+                  {sent.size > 0 && `${[...sent].filter((id) => eligible.some((u) => u.id === id)).length} opened this time`}
+                </span>
+                <Btn sm onClick={startQueue} disabled={selected.size === 0 || !!queue} style={{ marginLeft: "auto", opacity: selected.size === 0 ? 0.55 : 1 }}>
+                  📤 Send to selected ({selected.size})
+                </Btn>
+              </div>
+              {shown.length === 0 && <EmptyState icon="🔍" title="No match" text="Try another name or ID." />}
+              <div style={{ display: "grid", gap: 8 }}>
+                {shown.map((u) => {
+                  const on = selected.has(u.id);
+                  const done = sent.has(u.id);
+                  const now = qUser?.id === u.id;
+                  return (
+                    <div
+                      key={u.id}
+                      style={{
+                        ...S.card,
+                        padding: "10px 14px",
+                        border: `1px solid ${now ? C.emerald : on ? C.emerald + "55" : C.line}`,
+                        background: now ? C.greenBg : "#fff",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${u.name_bn}`}
+                          checked={on}
+                          onChange={() =>
+                            setSelected((prev) => {
+                              const s = new Set(prev);
+                              s.has(u.id) ? s.delete(u.id) : s.add(u.id);
+                              return s;
+                            })
+                          }
+                          style={{ width: 16, height: 16, accentColor: C.emerald, flexShrink: 0 }}
+                        />
+                        <Initials name={u.name_bn || u.username} size={36} tone={isT ? C.emerald : "#2e6fa3"} />
+                        <div style={{ flex: 1, minWidth: 170 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14, color: C.text, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                            {u.name_bn || u.username}
+                            {done && <Tag>✔ Opened</Tag>}
+                          </div>
+                          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2, display: "flex", gap: "2px 12px", flexWrap: "wrap" }}>
+                            <span>
+                              ID <span style={mono}>{u.username}</span>
+                            </span>
+                            <span>
+                              Password <span style={mono}>{u.plain_password}</span>
+                            </span>
+                            <span>
+                              {!isT && u.guardian ? `${u.guardian} · ` : ""}+{phoneOf(u)}
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <Btn sm kind="ghost" onClick={() => setOpen(open === u.id ? null : u.id)} title="See the message">
+                            {open === u.id ? "🙈 Hide" : "👁 Message"}
+                          </Btn>
+                          {waBtn(u)}
+                        </div>
+                      </div>
+                      {open === u.id && (
+                        <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "flex-start" }}>
+                          <pre
+                            style={{
+                              flex: 1,
+                              margin: 0,
+                              padding: "10px 12px",
+                              borderRadius: 10,
+                              background: "#f6f8f7",
+                              border: `1px solid ${C.line}`,
+                              fontFamily: "inherit",
+                              fontSize: 13,
+                              lineHeight: 1.55,
+                              whiteSpace: "pre-wrap",
+                              color: C.text,
+                              minWidth: 0,
+                            }}
+                          >
+                            {msgFor(u)}
+                          </pre>
+                          <Btn sm kind="soft" onClick={() => copyMsg(u)} title="Copy the message">
+                            📋 Copy
+                          </Btn>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {blocked.length > 0 && (
+            <div style={{ marginTop: 18 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, color: C.text, marginBottom: 4, display: "flex", alignItems: "center", gap: 7 }}>
+                <Ico e="⚠️" size={16} style={{ verticalAlign: 0, color: C.gold }} /> Can't send yet ({blocked.length})
+              </div>
+              <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 8 }}>
+                Add the missing number on the {isT ? "Teachers" : "All Students"} page. A password shows here only after it is set or changed in this app — set a new one there.
+              </div>
+              <div style={{ display: "grid", gap: 6 }}>
+                {blocked.filter(match).map((u) => (
+                  <div
+                    key={u.id}
+                    style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "8px 12px", borderRadius: 12, border: `1px dashed ${C.line}`, background: "#fafcfb" }}
+                  >
+                    <Initials name={u.name_bn || u.username} size={30} tone="#94a3b8" />
+                    <span style={{ flex: 1, minWidth: 140, fontSize: 13.5, fontWeight: 600, color: C.text }}>{u.name_bn || u.username}</span>
+                    {(u.username ? missing(u) : ["No login ID"]).map((m) => (
+                      <Tag key={m} color={C.gold} bg={C.amberBg}>
+                        {m}
+                      </Tag>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
-    </div>
+    </Section>
   );
 }
 
