@@ -26702,7 +26702,7 @@ function TrialPortal({ user }) {
         {report.offer_fee > 0 && (
           <div style={{ marginTop: 11, fontSize: 13 }}>
             <span style={{ color: C.muted, fontSize: 11.5 }}>Monthly fee</span>
-            <div style={{ fontSize: 17, fontWeight: 800 }}>৳ {report.offer_fee}</div>
+            <div style={{ fontSize: 17, fontWeight: 800 }}>{money(report.offer_fee, user.fee_currency)}</div>
           </div>
         )}
         <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -26725,14 +26725,82 @@ function TrialPortal({ user }) {
       </div>
     );
 
-  const tabBtn = (id, label) => (
-    <Btn
-      sm
-      kind={tab === id ? "gold" : "soft"}
-      onClick={() => setTab(id)}
+  const first = String(user.name || user.name_bn || "").trim().split(/\s+/)[0] || "";
+  const WA = "https://wa.me/8801402499027";
+  /* ট্রায়ালের ধাপ — পরিবার এক নজরে বোঝেন এখন কোথায় আছেন, পরে কী */
+  const steps = [
+    ["🎥", "Trial class", covered > 0 || !!report],
+    ["📋", "Teacher's report", !!report],
+    ["🎯", "Our suggestion", !!report?.offered_at],
+    ["🎓", "Join the Academy", !!report?.accepted_at],
+  ];
+  const nowStep = steps.findIndex(([, , done]) => !done);
+  const hero = (
+    <div
+      style={{
+        borderRadius: 18,
+        padding: "20px 22px",
+        marginBottom: 14,
+        color: "#fff",
+        background: "linear-gradient(135deg, #123F28 0%, #1A5C3A 60%, #2a7a52 100%)",
+        boxShadow: "0 10px 30px rgba(18,63,40,.18)",
+        display: "flex",
+        gap: 16,
+        alignItems: "center",
+        flexWrap: "wrap",
+      }}
     >
-      {label}
-    </Btn>
+      <div style={{ flex: 1, minWidth: 240 }}>
+        <div style={{ fontSize: 13, color: "#F3D58A", fontWeight: 600 }}>Assalamu Alaikum{first ? `, ${first}` : ""}</div>
+        <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, lineHeight: 1.3 }}>Welcome to your free trial</div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+          {[
+            course && ["📖", course.name],
+            course?.teacher_name && ["👳", course.teacher_name],
+            daysLeft != null && ["⏳", daysLeft > 0 ? `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left` : daysLeft === 0 ? "Last day today" : "Ended"],
+            user.trial_until && ["📅", `until ${fmtDate(user.trial_until)}`],
+          ]
+            .filter(Boolean)
+            .map(([ic, t]) => (
+              <span
+                key={t}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, fontWeight: 600, padding: "4px 10px", borderRadius: 99, background: "rgba(255,255,255,.13)", border: "1px solid rgba(255,255,255,.18)" }}
+              >
+                <Ico e={ic} size={13} style={{ verticalAlign: 0 }} /> {t}
+              </span>
+            ))}
+          {!course && <span style={{ fontSize: 13, color: "#d7e9de" }}>Your course will be set up shortly, in shaa Allah.</span>}
+        </div>
+      </div>
+      <a href="https://tarbiyatulquran.org/admission.html" target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+        <Btn kind="gold">✍️ Join the Academy</Btn>
+      </a>
+    </div>
+  );
+  const helpCard = (
+    <div style={{ ...S.card, padding: "14px 16px", marginTop: 14, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <span style={{ width: 38, height: 38, borderRadius: 11, background: "#e8f8ee", color: "#1f9d55", display: "grid", placeItems: "center", flexShrink: 0 }}>
+        <Ico e="💬" size={18} style={{ verticalAlign: 0 }} />
+      </span>
+      <div style={{ flex: 1, minWidth: 180 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: C.text }}>Any question?</div>
+        <div style={{ fontSize: 12.5, color: C.muted }}>Message us on WhatsApp — we are happy to help.</div>
+      </div>
+      <a href={WA} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, background: "#25D366", color: "#fff", fontWeight: 700, fontSize: 13, textDecoration: "none" }}>
+        <Ico e="💬" size={14} style={{ verticalAlign: 0 }} /> WhatsApp us
+      </a>
+    </div>
+  );
+  const head = (icon, title, sub) => (
+    <div style={{ display: "flex", gap: 10, alignItems: "center", margin: "18px 0 10px" }}>
+      <span style={{ width: 34, height: 34, borderRadius: 10, background: C.greenBg, color: C.emerald, display: "grid", placeItems: "center", flexShrink: 0 }}>
+        <Ico e={icon} size={17} style={{ verticalAlign: 0 }} />
+      </span>
+      <div>
+        <div style={{ fontWeight: 700, fontSize: 17, color: C.text, lineHeight: 1.25 }}>{title}</div>
+        {sub && <div style={{ fontSize: 12.5, color: C.muted }}>{sub}</div>}
+      </div>
+    </div>
   );
 
   if (loading) return <Loader text="Loading your trial" />;
@@ -26745,212 +26813,194 @@ function TrialPortal({ user }) {
       <>
         <div
           style={{
-            ...S.card,
-            padding: 18,
+            borderRadius: 18,
+            padding: "20px 22px",
             marginBottom: 14,
             background: C.amberBg,
-            border: `1.5px solid ${C.goldL}`,
+            border: `1px solid ${C.goldL}`,
           }}
         >
-          <div style={{ fontWeight: 800, color: C.gold, fontSize: 16 }}>
-            Your trial has ended
-          </div>
-          <div style={{ fontSize: 13, color: C.text, marginTop: 5, lineHeight: 1.7 }}>
-            Jazakumullahu khairan, {user.name || user.name_bn}. Your trial
-            report and our recommendation are still here whenever you are
-            ready. May Allah make it easy for you.
+          <div style={{ fontSize: 13, color: C.gold, fontWeight: 700 }}>Assalamu Alaikum{first ? `, ${first}` : ""}</div>
+          <div style={{ fontWeight: 700, color: C.text, fontSize: 20, marginTop: 2 }}>Your trial has ended</div>
+          <div style={{ fontSize: 13.5, color: C.text, marginTop: 6, lineHeight: 1.7 }}>
+            Jazakumullahu khairan. Your trial report and our suggestion are still here whenever you are ready. May Allah make it easy for
+            you.
           </div>
         </div>
         {offerCard()}
+        {head("📋", "Your trial report")}
         {report ? (
-          <Section title="Your Trial Report">{reportCard()}</Section>
+          reportCard()
         ) : (
-          <Section title="Your Trial Report">
-            <div style={{ color: C.muted, fontSize: 14 }}>
-              No report was recorded for your trial.
-            </div>
-          </Section>
+          <EmptyState icon="📋" title="No report was recorded" text="Message us and we will gladly help you choose a course." />
         )}
-        <div style={{ textAlign: "center", marginTop: 6 }}>
-          <a
-            href="https://wa.me/8801402499027"
-            target="_blank"
-            rel="noreferrer"
-            style={{ textDecoration: "none" }}
-          >
-            <Btn kind="soft">💬 Talk to us</Btn>
-          </a>
-        </div>
+        {helpCard}
       </>
     );
 
   return (
     <>
-      {/* ───── মেয়াদ ও ভর্তির ডাক ───── */}
-      <div
-        style={{
-          ...S.card,
-          padding: 16,
-          marginBottom: 14,
-          background: C.amberBg,
-          border: `1.5px solid ${C.goldL}`,
-          display: "flex",
-          gap: 12,
-          alignItems: "center",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ fontWeight: 800, color: C.gold }}>
-            <Ico e="🌱" /> Free trial
-            {daysLeft != null &&
-              (daysLeft > 0
-                ? ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left`
-                : daysLeft === 0
-                  ? " · last day"
-                  : " · ended")}
-          </div>
-          <div style={{ fontSize: 12.5, color: C.text }}>
-            {course
-              ? `You are trying ${course.name}` +
-                (course.teacher_name ? ` with ${course.teacher_name}` : "")
-              : "Your course will be set up shortly, in shaa Allah."}
-            {user.trial_until
-              ? ` · until ${fmtDate(user.trial_until)}`
-              : ""}
-          </div>
+      {hero}
+
+      {/* ───── ট্রায়ালের ধাপ ───── */}
+      <div style={{ ...S.card, padding: "14px 16px", marginBottom: 14 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 600, color: C.muted, marginBottom: 10 }}>Your trial, step by step</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
+          {steps.map(([ic, label, done], i) => {
+            const now = i === nowStep;
+            return (
+              <div
+                key={label}
+                style={{
+                  display: "flex",
+                  gap: 9,
+                  alignItems: "center",
+                  padding: "9px 10px",
+                  borderRadius: 12,
+                  border: `1px solid ${done ? C.emerald + "55" : now ? C.goldL : C.line}`,
+                  background: done ? C.greenBg : now ? C.amberBg : "#fff",
+                }}
+              >
+                <span
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 99,
+                    flexShrink: 0,
+                    display: "grid",
+                    placeItems: "center",
+                    background: done ? C.emerald : now ? C.gold : "#eef2ef",
+                    color: done || now ? "#fff" : C.muted,
+                  }}
+                >
+                  {done ? <Ico e="✔" size={15} style={{ verticalAlign: 0 }} /> : <Ico e={ic} size={14} style={{ verticalAlign: 0 }} />}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: C.text, lineHeight: 1.25 }}>{label}</div>
+                  <div style={{ fontSize: 11.5, color: done ? C.emerald : now ? "#8a5a00" : C.muted }}>{done ? "Done" : now ? "Now" : "Next"}</div>
+                </div>
+              </div>
+            );
+          })}
         </div>
-        <a
-          href="https://tarbiyatulquran.org/admission.html"
-          target="_blank"
-          rel="noreferrer"
-          style={{ textDecoration: "none" }}
-        >
-          <Btn kind="gold">✍️ Join the Academy</Btn>
-        </a>
       </div>
 
       {/* ───── আজকের ক্লাস ───── */}
-      <Section title="Your trial class">
-        {shownClasses.length === 0 && (
-          <div style={{ color: C.muted, fontSize: 14 }}>
-            No class scheduled for today. Your teacher will let you know the
-            next one, in shaa Allah.
+      {head("🎥", "Your trial class", tz !== "Asia/Dhaka" ? `Times are in ${zoneCity(tz)} time` : "")}
+      {shownClasses.length === 0 && (
+        <div style={{ ...S.card, padding: "16px 18px", display: "flex", gap: 12, alignItems: "center" }}>
+          <span style={{ width: 40, height: 40, borderRadius: 12, background: "#f1f5f3", color: C.muted, display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <Ico e="📅" size={19} style={{ verticalAlign: 0 }} />
+          </span>
+          <div style={{ fontSize: 13.5, color: C.text, lineHeight: 1.6 }}>
+            No class today. Your teacher will let you know the next one, in shaa Allah — it will appear right here with a Join button.
           </div>
-        )}
+        </div>
+      )}
+      <div style={{ display: "grid", gap: 8 }}>
         {shownClasses.map((k) => (
           <div
             key={k.id}
             style={{
               ...S.card,
-              padding: 15,
+              padding: 16,
               display: "flex",
-              gap: 12,
+              gap: 14,
               alignItems: "center",
               flexWrap: "wrap",
-              border: `1.5px solid ${C.emerald}`,
+              border: `1px solid ${C.emerald}55`,
               background: C.greenBg,
-              marginBottom: 8,
             }}
           >
-            <div style={{ flex: 1, minWidth: 190 }}>
-              <div style={{ fontWeight: 800 }}>
-                {k.course_name || course?.name} — Trial Class
-              </div>
-              <div style={{ fontSize: 12.5, color: C.muted }}>
-                {[
-                  tLocal(k).time +
-                    (tz !== "Asia/Dhaka" ? ` (${zoneCity(tz)} time)` : ""),
-                  k.teacher_name,
-                  `${k.duration_min || 60} min`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+            <div style={{ textAlign: "center", minWidth: 74, padding: "6px 8px", borderRadius: 12, background: "#fff", border: `1px solid ${C.emerald}33` }}>
+              <div style={{ fontSize: 17, fontWeight: 700, color: C.emerald, lineHeight: 1.2 }}>{tLocal(k).time}</div>
+              <div style={{ fontSize: 11, color: C.muted }}>{k.duration_min || 60} min</div>
+            </div>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ fontWeight: 700, fontSize: 15, color: C.text }}>{k.course_name || course?.name} — trial class</div>
+              <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+                {k.teacher_name ? `with ${k.teacher_name}` : ""}
+                {k.rejoin_active ? " · the class continues — tap Rejoin" : ""}
               </div>
             </div>
-            <a
-              href={k.rejoin_active ? k.zoom_link_2 || k.zoom_link : k.zoom_link}
-              target="_blank"
-              rel="noreferrer"
-              style={{ textDecoration: "none" }}
-            >
-              <Btn kind="primary">
-                {k.rejoin_active ? "🔁 Rejoin Zoom" : "🎥 Join Zoom"}
-              </Btn>
+            <a href={k.rejoin_active ? k.zoom_link_2 || k.zoom_link : k.zoom_link} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+              <Btn kind="primary">{k.rejoin_active ? "🔁 Rejoin Zoom" : "🎥 Join Zoom"}</Btn>
             </a>
           </div>
         ))}
-      </Section>
+      </div>
 
       {/* ───── ভর্তির প্রস্তাব ───── */}
-      {offerCard()}
+      {report?.offered_at && <div style={{ marginTop: 14 }}>{offerCard()}</div>}
 
       {/* ───── ট্রায়াল রিপোর্ট ───── */}
-      <Section title="Your Trial Report">
-        {!report ? (
-          <div style={{ color: C.muted, fontSize: 14 }}>
-            Ready after your trial classes, in shaa Allah. Your teacher will
-            write it and the Academy will send it to you.
+      {head("📋", "Your trial report")}
+      {!report ? (
+        <div style={{ ...S.card, padding: "16px 18px", display: "flex", gap: 12, alignItems: "center" }}>
+          <span style={{ width: 40, height: 40, borderRadius: 12, background: C.amberBg, color: C.gold, display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <Ico e="⏳" size={19} style={{ verticalAlign: 0 }} />
+          </span>
+          <div style={{ fontSize: 13.5, color: C.text, lineHeight: 1.6 }}>
+            Ready after your trial classes, in shaa Allah. Your teacher writes it and the Academy sends it to you here.
           </div>
-        ) : (
-          reportCard()
-        )}
-      </Section>
+        </div>
+      ) : (
+        reportCard()
+      )}
+
       {/* ───── তিনটি ট্যাব ───── */}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "4px 0 14px" }}>
-        {withIcons(tabBtn("home", "🗂️ Trial Lesson Plan"))}
-        {withIcons(tabBtn("syllabus", "📜 Course Syllabus"))}
-        {withIcons(tabBtn("books", `📚 Books (${books.length})`))}
+      <div className="tqa-seg" role="tablist" aria-label="Trial" style={{ margin: "20px 0 12px" }}>
+        {[
+          ["home", "Trial lesson plan"],
+          ["syllabus", "Course syllabus"],
+          ["books", `Books ${books.length}`],
+        ].map(([k, l]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+            {l}
+          </button>
+        ))}
       </div>
 
       {tab === "home" && (
-        <Section
-          title="Trial Lesson Plan"
-          sub={
-            totalTopics
-              ? `Prepared by the Academy for your trial · ${covered} of ${totalTopics} covered`
-              : "Prepared by the Academy for your trial"
-          }
-        >
-          {sections.length === 0 && (
-            <div style={{ color: C.muted, fontSize: 14 }}>
-              Your lesson plan will appear here shortly, in shaa Allah.
+        <div style={{ ...S.card, padding: 16 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div style={{ fontWeight: 700, fontSize: 15.5, color: C.text }}>Trial lesson plan</div>
+              <div style={{ fontSize: 12.5, color: C.muted }}>Prepared by the Academy for your trial</div>
             </div>
+            {totalTopics > 0 && (
+              <div style={{ minWidth: 160 }}>
+                <div style={{ fontSize: 12, color: C.muted, textAlign: "right" }}>
+                  <b style={{ color: C.text }}>{covered}</b> of {totalTopics} covered
+                </div>
+                <div style={{ height: 6, borderRadius: 99, background: "#e8f0eb", marginTop: 4, overflow: "hidden" }}>
+                  <div style={{ width: `${(covered / totalTopics) * 100}%`, height: "100%", background: C.emerald }} />
+                </div>
+              </div>
+            )}
+          </div>
+          {sections.length === 0 && (
+            <div style={{ color: C.muted, fontSize: 14 }}>Your lesson plan will appear here shortly, in shaa Allah.</div>
           )}
           {sections.map((sec) => (
             <div key={sec.id} style={{ marginBottom: 14 }}>
-              <div
-                style={{
-                  fontWeight: 800,
-                  fontSize: 13,
-                  color: C.emerald,
-                  marginBottom: 6,
-                }}
-              >
-                {sec.name}
-              </div>
-              {(sec.topics || []).length === 0 && (
-                <div style={{ fontSize: 12.5, color: C.muted, paddingLeft: 4 }}>
-                  —
-                </div>
-              )}
+              <div style={{ fontWeight: 700, fontSize: 13, color: C.emerald, marginBottom: 6 }}>{sec.name}</div>
+              {(sec.topics || []).length === 0 && <div style={{ fontSize: 12.5, color: C.muted, paddingLeft: 4 }}>—</div>}
               {(sec.topics || []).map((tp) => {
                 const done = tp.covered === "covered";
                 return (
                   <div
                     key={tp.id}
                     style={{
-                      border: `1px solid ${done ? C.emerald : C.line}`,
+                      border: `1px solid ${done ? C.emerald + "66" : C.line}`,
                       background: done ? C.greenBg : "#fff",
-                      borderRadius: 10,
+                      borderRadius: 12,
                       padding: "9px 12px",
                       marginBottom: 6,
                     }}
                   >
                     <div
-                      onClick={() =>
-                        setOpenTopic((o) => ({ ...o, [tp.id]: !o[tp.id] }))
-                      }
+                      onClick={() => setOpenTopic((o) => ({ ...o, [tp.id]: !o[tp.id] }))}
                       style={{
                         display: "flex",
                         gap: 8,
@@ -26962,65 +27012,41 @@ function TrialPortal({ user }) {
                         lineHeight: 1.45,
                       }}
                     >
-                      <span style={{ color: C.muted, fontSize: 14 }}>
-                        {tp.content ? (openTopic[tp.id] ? "▾" : "▸") : "•"}
-                      </span>
+                      <span style={{ color: C.muted, fontSize: 14 }}>{tp.content ? (openTopic[tp.id] ? "▾" : "▸") : "•"}</span>
                       <span style={{ flex: 1 }}>{tp.text}</span>
                       {done && (
-                        <span style={{ color: C.emerald, fontWeight: 800 }}><Ico e="✔" /></span>
+                        <span style={{ color: C.emerald, fontWeight: 800 }}>
+                          <Ico e="✔" />
+                        </span>
                       )}
                     </div>
                     {openTopic[tp.id] && tp.content && (
-                      <div
-                        style={{ fontSize: 12.5, marginTop: 7, paddingLeft: 20 }}
-                        dangerouslySetInnerHTML={{ __html: tp.content }}
-                      />
+                      <div style={{ fontSize: 12.5, marginTop: 7, paddingLeft: 20 }} dangerouslySetInnerHTML={{ __html: tp.content }} />
                     )}
                   </div>
                 );
               })}
             </div>
           ))}
-          <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>
-            Tap a topic to read what it covers. Green means your teacher has
-            already covered it with you.
-          </div>
-        </Section>
+          {sections.length > 0 && (
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>Tap a topic to read what it covers. Green means your teacher has already covered it with you.</div>
+          )}
+        </div>
       )}
 
       {tab === "syllabus" && (
-        <Section
-          title="Course Syllabus"
-          sub={course ? `The full ${course.name} course` : ""}
-        >
+        <div style={{ ...S.card, padding: 16 }}>
+          <div style={{ fontWeight: 700, fontSize: 15.5, color: C.text }}>Course syllabus</div>
+          <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 12 }}>{course ? `The full ${course.name} course` : ""}</div>
           {!sheet || !(sheet.rows || []).length ? (
-            <div style={{ color: C.muted, fontSize: 14 }}>
-              The syllabus for this course is being prepared.
-            </div>
+            <div style={{ color: C.muted, fontSize: 14 }}>The syllabus for this course is being prepared.</div>
           ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table
-                style={{
-                  borderCollapse: "collapse",
-                  width: "100%",
-                  minWidth: 480,
-                  fontSize: 13,
-                }}
-              >
+            <div style={{ overflowX: "auto", border: `1px solid ${C.line}`, borderRadius: 12 }}>
+              <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 480, fontSize: 13 }}>
                 <thead>
                   <tr>
                     {(sheet.headers || []).map((h, i) => (
-                      <th
-                        key={i}
-                        style={{
-                          textAlign: "left",
-                          padding: "8px 11px",
-                          background: C.greenBg,
-                          color: C.emerald,
-                          border: `1px solid ${C.line}`,
-                          fontWeight: 800,
-                        }}
-                      >
+                      <th key={i} style={{ textAlign: "left", padding: "9px 12px", background: C.greenBg, color: C.emerald, borderBottom: `1px solid ${C.line}`, fontWeight: 700 }}>
                         {h}
                       </th>
                     ))}
@@ -27028,16 +27054,9 @@ function TrialPortal({ user }) {
                 </thead>
                 <tbody>
                   {(sheet.rows || []).map((row, ri) => (
-                    <tr key={ri}>
+                    <tr key={ri} style={{ background: ri % 2 ? "#fafcfb" : "#fff" }}>
                       {(sheet.headers || []).map((_, ci) => (
-                        <td
-                          key={ci}
-                          style={{
-                            padding: "8px 11px",
-                            border: `1px solid ${C.line}`,
-                            verticalAlign: "top",
-                          }}
-                        >
+                        <td key={ci} style={{ padding: "8px 12px", borderBottom: `1px solid ${C.line}`, verticalAlign: "top" }}>
                           {(row || [])[ci] || ""}
                         </td>
                       ))}
@@ -27047,47 +27066,31 @@ function TrialPortal({ user }) {
               </table>
             </div>
           )}
-        </Section>
+        </div>
       )}
 
-      {tab === "books" && (
-        <Section title="Books" sub="Open or download">
-          {books.length === 0 && (
-            <div style={{ color: C.muted, fontSize: 14 }}>
-              No books have been attached to this course yet.
-            </div>
-          )}
-          <div style={{ display: "grid", gap: 8 }}>
+      {tab === "books" &&
+        (books.length === 0 ? (
+          <EmptyState icon="📚" title="No books yet" text="Books for this course will appear here." />
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 260px), 1fr))", gap: 10 }}>
             {books.map((b) => (
-              <div
-                key={b.id}
-                style={{
-                  ...S.card,
-                  padding: 13,
-                  display: "flex",
-                  gap: 12,
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 160, fontWeight: 700 }}>
-                  <Ico e="📘" /> {b.name}
-                </div>
+              <div key={b.id} style={{ ...S.card, padding: 14, display: "flex", gap: 12, alignItems: "center" }}>
+                <span style={{ width: 40, height: 48, borderRadius: 8, background: "linear-gradient(160deg, #1A5C3A, #2a7a52)", color: "#F3D58A", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                  <Ico e="📘" size={18} style={{ verticalAlign: 0 }} />
+                </span>
+                <div style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 13.5, color: C.text, lineHeight: 1.35 }}>{b.name}</div>
                 {b.file && (
-                  <a
-                    href={b.file}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ textDecoration: "none" }}
-                  >
-                    <Btn sm kind="soft">Open PDF</Btn>
+                  <a href={b.file} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                    <Btn sm kind="soft">Open</Btn>
                   </a>
                 )}
               </div>
             ))}
           </div>
-        </Section>
-      )}
+        ))}
+
+      {helpCard}
     </>
   );
 }
