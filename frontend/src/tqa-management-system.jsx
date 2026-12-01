@@ -25097,6 +25097,7 @@ function TrialView({ db, setDb, user, courses, refresh }) {
   const [reportFor, setReportFor] = useState(null); // মূল্যায়ন খোলা আছে কার
   const [reports, setReports] = useState([]); // কোন অতিথির রিপোর্ট কোন ধাপে
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState(""); // খোঁজা
 
   const load = async () => {
     setLoading(true);
@@ -25320,10 +25321,10 @@ function TrialView({ db, setDb, user, courses, refresh }) {
       `The trial account ${t.name || t.name_bn} (${t.username}) ` +
         "will be permanently deleted." +
         "\n\n" +
-        "Their trial attendance and evaluation reports will be deleted too." +
+        "Their trial attendance and evaluation reports will be deleted too. " +
         "This cannot be undone." +
         "\n\n" +
-        "To just end the term you don't need to delete — once the term expires" +
+        "To just end the term you don't need to delete — once the term expires, " +
         "the account archives itself.",
       async () => {
         try {
@@ -25339,8 +25340,8 @@ function TrialView({ db, setDb, user, courses, refresh }) {
 
   const resetPass = (t) =>
     askConfirm(
-      "Creating a new password stops the old one working. The new one must be" +
-        "must be sent. Are you sure?",
+      "Creating a new password stops the old one working, and the new one " +
+        "must be sent to the family. Are you sure?",
       async () => {
         try {
           const u = await api.resetTrialPassword(t.id);
@@ -25449,8 +25450,8 @@ function TrialView({ db, setDb, user, courses, refresh }) {
     askConfirm(
       `${t.name || t.name_bn} will be admitted as a regular student.` +
         "\n\n" +
-        "It stays the same account — so their ID and password remain unchanged, and" +
-        "All trial attendance and reports stay with them.",
+        "It stays the same account — so their ID and password remain unchanged, and " +
+        "all trial attendance and reports stay with them.",
       async () => {
         try {
           await api.convertTrial(t.id, { course: t.trial_course });
@@ -25478,292 +25479,382 @@ function TrialView({ db, setDb, user, courses, refresh }) {
           Due today
         </Tag>
       );
-    return <Tag>{bn(t.days_left)} day(s) left</Tag>;
+    return t.days_left <= 2 ? (
+      <Tag color={C.gold} bg={C.amberBg}>
+        {t.days_left} {t.days_left === 1 ? "day" : "days"} left
+      </Tag>
+    ) : (
+      <Tag>{t.days_left} days left</Tag>
+    );
   };
+
+  const needle = q.trim().toLowerCase();
+  const matchQ = (x) =>
+    !needle ||
+    [x.name, x.name_bn, x.username, x.guardian, x.country, x.contact, x.phone, x.course_name, x.teacher_name].some((v) =>
+      String(v || "").toLowerCase().includes(needle),
+    );
+  const active = trials.filter((t) => !t.expired);
+  const ending = active.filter((t) => t.days_left != null && t.days_left <= 2);
+  const toAdmit = trials.filter((t) => accepted(t.id));
+  const toCheck = trials.filter((t) => reportStage(t.id) === "Pending verification");
+  const shownTrials = trials
+    .filter(matchQ)
+    .slice()
+    .sort((a, b) => Number(!!a.expired) - Number(!!b.expired) || (a.days_left ?? 99) - (b.days_left ?? 99));
+  const stageTone = (s) =>
+    s === "Pending verification" ? [C.gold, C.amberBg] : s === "Not yet sent" ? [C.blue, C.blueBg] : s === "Sent" ? [C.emerald, C.greenBg] : [C.muted, "#f1f5f3"];
+  const chip = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 5,
+    fontSize: 12,
+    fontWeight: 600,
+    padding: "3px 9px",
+    borderRadius: 99,
+    background: "#f1f5f3",
+    color: "#475569",
+    maxWidth: "100%",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  };
+  const iconBtn = { padding: "6px 8px" };
+  const tabs = [
+    ["students", "Trial students", trials.length],
+    ["apps", "Waiting for an ID", pendingApps.length],
+    ...(isDir(user) ? [["points", "Evaluation criteria", points.length]] : []),
+  ];
 
   return (
     <>
       <Section
-        title="🎓 Trial"
-        action={
-          <Btn sm kind="soft" onClick={() => openForm(null)}>
-            + New trial ID
-          </Btn>
-        }
+        title="Trial"
+        sub="Free-trial guests — make their temporary ID, send the welcome, evaluate, then admit"
+        action={<Btn onClick={() => openForm(null)}>➕ New trial ID</Btn>}
       >
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
-          <Btn
-            sm
-            kind={tab === "apps" ? "gold" : "soft"}
-            onClick={() => setTab("apps")}
-          >
-            📥 Applications ({bn(pendingApps.length)})
-          </Btn>
-          <Btn
-            sm
-            kind={tab === "students" ? "gold" : "soft"}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginBottom: 14 }}>
+          <Stat
+            icon="🌱"
+            label="Active trials"
+            value={String(active.length)}
+            note={ending.length ? `${ending.length} ending within 2 days` : `${trials.length - active.length} expired`}
+            accent={ending.length ? C.gold : C.emerald}
             onClick={() => setTab("students")}
-          >
-            👤 Trial students ({bn(trials.length)})
-          </Btn>
-          {isDir(user) && (
-            <Btn
-              sm
-              kind={tab === "points" ? "gold" : "soft"}
-              onClick={() => setTab("points")}
-            >
-              ⚙️ Evaluation criteria ({bn(points.length)})
-            </Btn>
+          />
+          <Stat
+            icon="📥"
+            label="Waiting for an ID"
+            value={String(pendingApps.length)}
+            note={pendingApps.length ? "Trial requests from the website" : "All have an ID"}
+            accent={pendingApps.length ? C.gold : C.emerald}
+            onClick={() => setTab("apps")}
+          />
+          <Stat
+            icon="📋"
+            label="Reports to check"
+            value={String(toCheck.length)}
+            note={toAdmit.length ? `${toAdmit.length} ready to admit` : "Teacher evaluations"}
+            accent={toCheck.length ? C.gold : C.blue}
+            onClick={() => setTab("students")}
+          />
+        </div>
+
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+          <div className="tqa-seg" role="tablist" aria-label="Trial">
+            {tabs.map(([k, l, n]) => (
+              <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+                {l} <span style={{ opacity: 0.7 }}>{n}</span>
+              </button>
+            ))}
+          </div>
+          {tab !== "points" && (trials.length > 3 || pendingApps.length > 3) && (
+            <input
+              style={{ ...S.input, flex: 1, minWidth: 180, maxWidth: 320 }}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search name, ID, guardian or course"
+            />
           )}
         </div>
 
         {loading && <Loader text="Loading trial data" />}
 
         {!loading && tab === "apps" && (
-          <div style={{ display: "grid", gap: 8 }}>
+          <>
             {pendingApps.length === 0 && (
-              <div style={{ color: C.muted, fontSize: 14 }}>
-                There are no trial applications still needing an ID.
-              </div>
+              <EmptyState icon="✅" title="No one is waiting" text="Free-trial requests from the website appear here until their ID is made." />
             )}
-            {pendingApps.map((a) => (
-              <div
-                key={a.id}
-                style={{ ...S.card, padding: 14, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}
-              >
-                <div style={{ flex: 1, minWidth: 190 }}>
-                  <div style={{ fontWeight: 800 }}>{a.name}</div>
-                  <div style={{ fontSize: 12.5, color: C.muted }}>
-                    {[a.country, a.course_name, a.guardian, a.contact]
-                      .filter(Boolean)
-                      .join(" · ")}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))", gap: 12 }}>
+              {pendingApps.filter(matchQ).map((a) => (
+                <div key={a.id} style={{ ...S.card, padding: 14, display: "grid", gap: 10, alignContent: "start" }}>
+                  <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                    <Initials name={a.name} size={40} tone={C.gold} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: 15, color: C.text }}>
+                        {a.name}
+                        {a.age ? <span style={{ fontWeight: 400, color: C.muted, fontSize: 13 }}> · {a.age} yrs</span> : null}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: C.muted }}>{a.applied_at ? `Asked on ${fmtDate(a.applied_at)}` : "Trial request"}</div>
+                    </div>
                   </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {a.course_name && (
+                      <span style={chip}>
+                        <Ico e="📖" size={13} style={{ verticalAlign: 0 }} /> {a.course_name}
+                      </span>
+                    )}
+                    {a.country && (
+                      <span style={chip}>
+                        <Ico e="🌍" size={13} style={{ verticalAlign: 0 }} /> {a.country}
+                      </span>
+                    )}
+                    {a.preferred_time && (
+                      <span style={chip}>
+                        <Ico e="🕐" size={13} style={{ verticalAlign: 0 }} /> {a.preferred_time}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 13, color: C.text }}>
+                    {[a.guardian && `Guardian: ${a.guardian}`, a.contact, a.email].filter(Boolean).join(" · ")}
+                  </div>
+                  {a.message && (
+                    <div style={{ fontSize: 13, color: C.text, padding: "8px 12px", borderRadius: 10, background: "#f6f8f7", borderLeft: `3px solid ${C.line}`, whiteSpace: "pre-wrap" }}>
+                      {a.message}
+                    </div>
+                  )}
+                  <Btn sm kind="gold" onClick={() => openForm(a)} style={{ justifyContent: "center" }}>
+                    🔑 Make trial ID
+                  </Btn>
                 </div>
-                <Btn sm kind="gold" onClick={() => openForm(a)}>
-                  → Create ID
-                </Btn>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </>
         )}
 
         {!loading && tab === "students" && (
-          <div style={{ display: "grid", gap: 8 }}>
+          <>
             {trials.length === 0 && (
-              <div style={{ color: C.muted, fontSize: 14 }}>
-                There are no trial students yet.
-              </div>
+              <EmptyState
+                icon="🌱"
+                title="No trial students yet"
+                text="Make a temporary ID from a website request or with New trial ID."
+                action={<Btn onClick={() => openForm(null)}>➕ New trial ID</Btn>}
+              />
             )}
-            {trials.map((t) => (
-              <div
-                key={t.id}
-                style={{
-                  ...S.card,
-                  padding: 14,
-                  display: "flex",
-                  gap: 12,
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  opacity: t.expired ? 0.65 : 1,
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 200 }}>
-                  <div style={{ fontWeight: 800 }}>
-                    {t.name || t.name_bn}{" "}
-                    <span style={{ color: C.muted, fontWeight: 600, fontSize: 12.5 }}>
-                      · {t.username}
-                    </span>
+            {trials.length > 0 && shownTrials.length === 0 && <EmptyState icon="🔍" title="No match" text="Try another name or ID." />}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 360px), 1fr))", gap: 12 }}>
+              {shownTrials.map((t) => {
+                const stage = reportStage(t.id);
+                const [sc, sb] = stageTone(stage);
+                const ready = accepted(t.id);
+                const course = t.course_name || courseName(t.trial_course);
+                return (
+                  <div
+                    key={t.id}
+                    style={{ ...S.card, padding: 0, overflow: "hidden", display: "flex", flexDirection: "column", minWidth: 0, opacity: t.expired ? 0.72 : 1 }}
+                  >
+                    <div style={{ height: 4, background: t.expired ? C.red : ready ? C.emerald : t.days_left != null && t.days_left <= 2 ? C.gold : "#7fb69a" }} />
+                    <div style={{ padding: 14, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10, flex: 1, alignContent: "start" }}>
+                      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                        <Initials name={t.name || t.name_bn} size={42} tone={C.emerald} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 15.5, color: C.text, lineHeight: 1.3, overflowWrap: "anywhere" }}>{t.name || t.name_bn}</div>
+                          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+                            {t.guardian ? `Guardian: ${t.guardian}` : t.country || ""}
+                          </div>
+                        </div>
+                        {statusTag(t)}
+                      </div>
+
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {course && (
+                          <span style={chip}>
+                            <Ico e="📖" size={13} style={{ verticalAlign: 0 }} /> {course}
+                          </span>
+                        )}
+                        {t.teacher_name && (
+                          <span style={chip}>
+                            <Ico e="👳" size={13} style={{ verticalAlign: 0 }} /> {t.teacher_name}
+                          </span>
+                        )}
+                        {t.guardian && t.country && (
+                          <span style={chip}>
+                            <Ico e="🌍" size={13} style={{ verticalAlign: 0 }} /> {t.country}
+                          </span>
+                        )}
+                        {t.trial_until && (
+                          <span style={chip}>
+                            <Ico e="📅" size={13} style={{ verticalAlign: 0 }} /> until {fmtDate(t.trial_until)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "7px 8px 7px 10px", borderRadius: 10, background: "#f6f8f7", border: `1px solid ${C.line}`, fontSize: 12.5 }}>
+                        <Ico e="🔑" size={14} style={{ verticalAlign: 0, color: C.muted, flexShrink: 0 }} />
+                        <span style={{ flex: 1, minWidth: 0, display: "flex", gap: "2px 12px", flexWrap: "wrap" }}>
+                          <span>
+                            <span style={{ color: C.muted }}>ID </span>
+                            <b style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace" }}>{t.username}</b>
+                          </span>
+                          {t.plain_password && (
+                            <span>
+                              <span style={{ color: C.muted }}>Password </span>
+                              <b style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace" }}>{t.plain_password}</b>
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          onClick={() => copyCreds(t)}
+                          title="Copy ID and password"
+                          aria-label="Copy ID and password"
+                          style={{ border: `1px solid ${C.line}`, background: "#fff", borderRadius: 8, cursor: "pointer", color: C.emerald, padding: "4px 7px", display: "grid", placeItems: "center" }}
+                        >
+                          <Ico e="📋" size={14} style={{ verticalAlign: 0 }} />
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12.5, color: C.muted }}>Evaluation</span>
+                        <span style={{ ...chip, background: sb, color: sc }}>{stage === "Evaluation" ? "Not started" : stage}</span>
+                        {ready && <Tag>✔ Family accepted</Tag>}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 5, padding: "10px 12px", borderTop: `1px solid ${C.line}`, background: "#fafcfb", flexWrap: "wrap", alignItems: "center" }}>
+                      <Btn sm kind="soft" onClick={() => setSendFor(t)}>
+                        📨 Message
+                      </Btn>
+                      {/* মূল্যায়নের ধাপটা বাটনেই দেখা যায় — কোনটায় হাত দিতে হবে
+                          তা তালিকা দেখেই বোঝা যায় */}
+                      <Btn sm kind={stage === "Pending verification" ? "gold" : "ghost"} onClick={() => setReportFor(t)}>
+                        📋 {stage === "Pending verification" ? "Check report" : "Evaluation"}
+                      </Btn>
+                      {/* পরিবার প্রস্তাব গ্রহণ করলে এক ক্লিকেই নিয়মিত শিক্ষার্থী —
+                          একই অ্যাকাউন্টে, তাই হাজিরা-রিপোর্ট সব থেকে যায় */}
+                      {isDir(user) && ready && (
+                        <Btn sm onClick={() => convert(t)}>
+                          🎓 Admit
+                        </Btn>
+                      )}
+                      <span style={{ flex: 1 }} />
+                      <Btn sm kind="ghost" title="Extend the trial by 7 days" onClick={() => extend(t, 7)} style={iconBtn}>
+                        ⏳ +7 days
+                      </Btn>
+                      <Btn sm kind="ghost" title="Edit details" onClick={() => openEdit(t)} style={iconBtn}>
+                        ✏️
+                      </Btn>
+                      <Btn sm kind="ghost" title="Make a new password" onClick={() => resetPass(t)} style={iconBtn}>
+                        🔄
+                      </Btn>
+                      {isDir(user) && (
+                        <Btn sm kind="danger" title="Delete this trial account" onClick={() => removeTrial(t)} style={iconBtn}>
+                          🗑
+                        </Btn>
+                      )}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 12.5, color: C.muted }}>
-                    {[
-                      t.country,
-                      t.course_name || courseName(t.trial_course),
-                      t.teacher_name,
-                      t.trial_until ? `until ${fmtDate(t.trial_until)}` : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                </div>
-                {statusTag(t)}
-                <Btn sm kind="soft" onClick={() => copyCreds(t)}>
-                  📋 ID & password
-                </Btn>
-                <Btn sm kind="soft" onClick={() => setSendFor(t)}>
-                  📨 Message
-                </Btn>
-                <Btn sm kind="soft" onClick={() => openEdit(t)}>
-                  ✏️ Edit
-                </Btn>
-                <Btn sm kind="soft" onClick={() => resetPass(t)}>
-                  🔄 Password
-                </Btn>
-                <Btn sm kind="soft" onClick={() => extend(t, 7)}>
-                  ⏳ Extend by 7 days
-                </Btn>
-                {/* মূল্যায়নের ধাপটা বাটনেই দেখা যায় — কোনটায় হাত দিতে হবে
-                    তা তালিকা দেখেই বোঝা যায় */}
-                <Btn
-                  sm
-                  kind={
-                    reportStage(t.id) === "Pending verification" ? "gold" : "soft"
-                  }
-                  onClick={() => setReportFor(t)}
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {!loading && tab === "points" && isDir(user) && (
+          <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.7 }}>
+              After a trial, teachers score 1–5 on these criteria, and the family sees the English name in the report. If the English
+              field is left blank, the Bengali name is used. Changes save by themselves when you leave the field.
+              {points.length > 0 && points.length < 4 && (
+                <>
+                  {" "}
+                  <span onClick={restorePoints} style={{ color: C.gold, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>
+                    <Ico e="↩" /> Restore the academy's four core criteria
+                  </span>{" "}
+                  — only the missing ones are added; nothing you added or renamed is lost.
+                </>
+              )}
+            </div>
+            {points.map((pt, i) => (
+              <div key={pt.id} style={{ ...S.card, padding: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <span
+                  style={{ width: 26, height: 26, borderRadius: 8, display: "grid", placeItems: "center", background: C.greenBg, color: C.emerald, fontSize: 12.5, fontWeight: 700, flexShrink: 0 }}
                 >
-                  📋 {reportStage(t.id)}
+                  {i + 1}
+                </span>
+                {/* key-তে বর্তমান লেখাটাও রাখা — সার্ভারের সাথে না মিললে ঘরটি
+                    নতুন করে আঁকা হয়। নইলে সংরক্ষণ ব্যর্থ হলে পর্দায় নতুন লেখা
+                    আর সার্ভারে পুরনো লেখা থেকে যেত, আর পরিচালক ভাবতেন সেভ
+                    হয়ে গেছে। */}
+                <input
+                  key={`bn-${pt.id}-${pt.label_bn}`}
+                  style={{ ...S.input, flex: 1, minWidth: 150 }}
+                  defaultValue={pt.label_bn}
+                  placeholder="Bengali name"
+                  aria-label="Bengali name"
+                  onBlur={(e) => savePoint(pt, { label_bn: e.target.value.trim() })}
+                />
+                <input
+                  key={`en-${pt.id}-${pt.label_en}`}
+                  style={{ ...S.input, flex: 1, minWidth: 150 }}
+                  defaultValue={pt.label_en}
+                  placeholder="English name"
+                  aria-label="English name"
+                  onBlur={(e) => savePoint(pt, { label_en: e.target.value.trim() })}
+                />
+                <Btn sm kind="ghost" title="Up" onClick={() => movePoint(i, -1)} style={iconBtn}>
+                  ↑
                 </Btn>
-                {/* পরিবার প্রস্তাব গ্রহণ করলে এক ক্লিকেই নিয়মিত শিক্ষার্থী —
-                    একই অ্যাকাউন্টে, তাই হাজিরা-রিপোর্ট সব থেকে যায় */}
-                {isDir(user) && accepted(t.id) && (
-                  <Btn sm kind="primary" onClick={() => convert(t)}>
-                    🎓 Admit
-                  </Btn>
-                )}
-                {isDir(user) && (
-                  <Btn sm kind="danger" onClick={() => removeTrial(t)}>
-                    🗑️
-                  </Btn>
-                )}
+                <Btn sm kind="ghost" title="Down" onClick={() => movePoint(i, 1)} style={iconBtn}>
+                  ↓
+                </Btn>
+                <Btn sm kind="danger" title="Remove" onClick={() => removePoint(pt)} style={iconBtn}>
+                  🗑
+                </Btn>
               </div>
             ))}
+            {points.length === 0 && (
+              <div style={{ ...S.card, padding: 14, background: C.amberBg, border: `1px solid ${C.goldL}`, fontSize: 13, lineHeight: 1.75 }}>
+                {pointsOk ? (
+                  <>
+                    <b style={{ color: C.gold }}>The list is empty.</b> Add a new criterion below, or restore the academy's four core criteria.
+                  </>
+                ) : (
+                  <>
+                    <b style={{ color: C.gold }}>The list could not be loaded.</b> Nothing has been deleted — it will reappear once the
+                    connection returns. The previous four criteria still work in the teacher’s evaluation form.
+                  </>
+                )}
+                <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <Btn sm kind="gold" onClick={restorePoints}>
+                    ↩️ Restore the previous four
+                  </Btn>
+                  <Btn sm kind="soft" onClick={load}>
+                    🔄 Try again
+                  </Btn>
+                </div>
+              </div>
+            )}
+            <div style={{ ...S.card, padding: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", border: `1px dashed ${C.goldL}`, background: C.amberBg }}>
+              <input
+                style={{ ...S.input, flex: 1, minWidth: 150 }}
+                placeholder="Bengali name — e.g. Memorisation speed"
+                value={newPt.bn}
+                onChange={(e) => setNewPt({ ...newPt, bn: e.target.value })}
+              />
+              <input
+                style={{ ...S.input, flex: 1, minWidth: 150 }}
+                placeholder="English name — e.g. Memorisation speed"
+                value={newPt.en}
+                onChange={(e) => setNewPt({ ...newPt, en: e.target.value })}
+              />
+              <Btn sm kind="gold" onClick={addPoint}>
+                ➕ Add
+              </Btn>
+            </div>
           </div>
         )}
       </Section>
-
-      {!loading && tab === "points" && isDir(user) && (
-        <div style={{ display: "grid", gap: 8 }}>
-          <div style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.7 }}>
-            After a trial, teachers score 1–5 on these criteria, and the family
-            sees the English name in the report. If the English field is left blank,
-            the Bengali name is used. Changes save automatically when you leave the field.
-            {points.length > 0 && points.length < 4 && (
-              <>
-                {" "}
-                <span
-                  onClick={restorePoints}
-                  style={{
-                    color: C.gold,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    textDecoration: "underline",
-                  }}
-                >
-                  <Ico e="↩" /> Restore the academy's four core criteria
-                </span>{" "}
-                — only the missing ones are added; nothing you added or
-                renamed yourself is lost.
-              </>
-            )}
-          </div>
-          {points.map((pt, i) => (
-            <div
-              key={pt.id}
-              style={{
-                ...S.card,
-                padding: 12,
-                display: "flex",
-                gap: 8,
-                alignItems: "center",
-                flexWrap: "wrap",
-              }}
-            >
-              <span style={{ color: C.muted, fontSize: 12, minWidth: 18 }}>
-                {bn(i + 1)}.
-              </span>
-              {/* key-তে বর্তমান লেখাটাও রাখা — সার্ভারের সাথে না মিললে ঘরটি
-                  নতুন করে আঁকা হয়। নইলে সংরক্ষণ ব্যর্থ হলে পর্দায় নতুন লেখা
-                  আর সার্ভারে পুরনো লেখা থেকে যেত, আর পরিচালক ভাবতেন সেভ
-                  হয়ে গেছে। */}
-              <input
-                key={`bn-${pt.id}-${pt.label_bn}`}
-                style={{ ...S.input, flex: 1, minWidth: 150 }}
-                defaultValue={pt.label_bn}
-                placeholder="Bengali name"
-                onBlur={(e) => savePoint(pt, { label_bn: e.target.value.trim() })}
-              />
-              <input
-                key={`en-${pt.id}-${pt.label_en}`}
-                style={{ ...S.input, flex: 1, minWidth: 150 }}
-                defaultValue={pt.label_en}
-                placeholder="English name"
-                onBlur={(e) => savePoint(pt, { label_en: e.target.value.trim() })}
-              />
-              <Btn sm kind="soft" title="Up" onClick={() => movePoint(i, -1)}>
-                ↑
-              </Btn>
-              <Btn sm kind="soft" title="Down" onClick={() => movePoint(i, 1)}>
-                ↓
-              </Btn>
-              <Btn sm kind="danger" title="Remove" onClick={() => removePoint(pt)}>
-                🗑️
-              </Btn>
-            </div>
-          ))}
-          {points.length === 0 && (
-            <div
-              style={{
-                ...S.card,
-                padding: 14,
-                background: C.amberBg,
-                border: `1.5px solid ${C.goldL}`,
-                fontSize: 13,
-                lineHeight: 1.75,
-              }}
-            >
-              {pointsOk ? (
-                <>
-                  <b style={{ color: C.gold }}>The list is empty.</b> Add a new criterion below, or restore the academy's four core criteria.
-                </>
-              ) : (
-                <>
-                  <b style={{ color: C.gold }}>
-                    The list could not be loaded.
-                  </b>{" "}
-                  Nothing has been deleted — it will reappear once the connection
-                  returns. The previous four criteria still work in the teacher’s
-                  evaluation form.
-                </>
-              )}
-              <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <Btn sm kind="gold" onClick={restorePoints}>
-                  ↩️ Restore the previous four
-                </Btn>
-                <Btn sm kind="soft" onClick={load}>
-                  🔄 Try again
-                </Btn>
-              </div>
-            </div>
-          )}
-          <div
-            style={{
-              ...S.card,
-              padding: 12,
-              display: "flex",
-              gap: 8,
-              alignItems: "center",
-              flexWrap: "wrap",
-              border: `1.5px dashed ${C.goldL}`,
-              background: C.amberBg,
-            }}
-          >
-            <input
-              style={{ ...S.input, flex: 1, minWidth: 150 }}
-              placeholder="Bengali name — e.g. Memorisation speed"
-              value={newPt.bn}
-              onChange={(e) => setNewPt({ ...newPt, bn: e.target.value })}
-            />
-            <input
-              style={{ ...S.input, flex: 1, minWidth: 150 }}
-              placeholder="English name — e.g. Memorisation speed"
-              value={newPt.en}
-              onChange={(e) => setNewPt({ ...newPt, en: e.target.value })}
-            />
-            <Btn sm kind="gold" onClick={addPoint}>
-              + Add
-            </Btn>
-          </div>
-        </div>
-      )}
 
       {/* ───── আইডি তৈরির ফর্ম ───── */}
       {form && (
