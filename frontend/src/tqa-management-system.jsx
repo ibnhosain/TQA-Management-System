@@ -10794,7 +10794,8 @@ function NoticesView({ db, setDb, user }) {
   const T = (_bnText, enText) => enText;
   const [show, setShow] = usePersistedState("notice_show", false);
   const [f, setF] = usePersistedState("notice_f", { title: "", body: "" });
-  const [notices, setNotices] = useState(db.notices || []);
+  const [notices, setNotices] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
   // আগে এখানে শুধু stale mock db.notices দেখানো হতো আর প্রকাশ/মুছার বাটন
@@ -10805,8 +10806,9 @@ function NoticesView({ db, setDb, user }) {
       const data = await api.notices();
       setNotices(data.map((n) => ({ id: n.id, title: n.title, body: n.body, date: n.created_at })));
     } catch {
-      /* keep mock */
+      /* নেট না থাকলে আগের তালিকাই থাকে */
     }
+    setLoading(false);
   };
   useEffect(() => {
     loadNotices();
@@ -10851,8 +10853,8 @@ function NoticesView({ db, setDb, user }) {
   };
   const remove = (id) =>
     askConfirm(
-      "The notice will be permanently deleted — from everyone's page, and from those whose" +
-        "and from the bell of everyone who received the notification.",
+      "The notice will be permanently deleted — from everyone's Notice Board " +
+        "and from the bell of everyone who received it.",
       () => reallyRemove(id),
       { yes: "Yes, delete", no: "No, cancel" },
     );
@@ -10869,60 +10871,90 @@ function NoticesView({ db, setDb, user }) {
     }
   };
 
+  const newPost = () => {
+    setEditId(null);
+    setF({ title: "", body: "" });
+    setShow(true);
+  };
+  const list = notices.slice().sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")));
+  const ageDays = (d) => Math.floor((Date.now() - new Date(d).getTime()) / 86400000);
+  const when = (d) => {
+    const n = ageDays(d);
+    return isNaN(n) ? "" : n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? `${n} days ago` : fmtDate(String(d).slice(0, 10));
+  };
+
   return (
     <Section
-      title={T("Notice Board", "Notice Board")}
-      action={
-        isAdm(user) && (
-          <Btn
-            onClick={() => {
-              setEditId(null);
-              setF({ title: "", body: "" });
-              setShow(true);
-            }}
-          >
-            + Post a notice
-          </Btn>
-        )
-      }
+      title="Notice Board"
+      sub={isAdm(user) ? "Announcements for everyone — each new notice rings everyone's bell" : "Announcements from the academy"}
+      action={isAdm(user) && <Btn onClick={newPost}>📢 Post a notice</Btn>}
     >
-      <div style={{ display: "grid", gap: 10 }}>
-        {notices.map((n) => (
-          <div
-            key={n.id}
-            style={{
-              ...S.card,
-              padding: 16,
-              borderLeft: `4px solid ${C.gold}`,
-            }}
-          >
-            <div
-              style={{
-                fontWeight: 800,
-                display: "flex",
-                justifyContent: "space-between",
-                gap: 8,
-              }}
-            >
-              <span><Ico e="📌" /> {n.title}</span>
-              {isDir(user) && (
-                <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                  <Btn sm kind="soft" onClick={() => openEdit(n)}>
-                    ✏️ Edit
-                  </Btn>
-                  <Btn sm kind="danger" onClick={() => remove(n.id)}>
-                    Delete
-                  </Btn>
-                </span>
-              )}
-            </div>
-            <div style={{ fontSize: 12, color: C.muted, margin: "2px 0 6px" }}>
-              {fmtDate(n.date)}
-            </div>
-            <div style={{ fontSize: 13.5 }}>{n.body}</div>
-          </div>
-        ))}
-      </div>
+      {loading ? (
+        <Loader text="Loading notices" />
+      ) : list.length === 0 ? (
+        <EmptyState
+          icon="📌"
+          title="No notices yet"
+          text={isAdm(user) ? "Post a notice — every teacher and student sees it here and gets a notification." : "When the academy posts a notice, it appears here."}
+          action={isAdm(user) && <Btn onClick={newPost}>📢 Post a notice</Btn>}
+        />
+      ) : (
+        <div style={{ display: "grid", gap: 12 }}>
+          {list.map((n, i) => {
+            const fresh = ageDays(n.date) < 3;
+            return (
+              <div
+                key={n.id}
+                style={{
+                  ...S.card,
+                  padding: "16px 18px",
+                  borderLeft: `4px solid ${fresh ? C.gold : C.line}`,
+                  background: i === 0 && fresh ? "#fffdf6" : "#fff",
+                }}
+              >
+                <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                  <span
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 11,
+                      flexShrink: 0,
+                      display: "grid",
+                      placeItems: "center",
+                      background: fresh ? C.amberBg : "#f1f5f3",
+                      color: fresh ? C.gold : C.muted,
+                    }}
+                  >
+                    <Ico e="📌" size={18} style={{ verticalAlign: 0 }} />
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <b style={{ fontSize: 15.5, color: C.text, lineHeight: 1.35 }}>{n.title}</b>
+                      {fresh && (
+                        <Tag color={C.gold} bg={C.amberBg}>
+                          New
+                        </Tag>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>{when(n.date)}</div>
+                    <div style={{ fontSize: 14, color: C.text, lineHeight: 1.65, marginTop: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.body}</div>
+                  </div>
+                  {isDir(user) && (
+                    <span style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                      <Btn sm kind="ghost" title="Edit" onClick={() => openEdit(n)} style={{ padding: "6px 9px" }}>
+                        ✏️
+                      </Btn>
+                      <Btn sm kind="danger" title="Delete" onClick={() => remove(n.id)} style={{ padding: "6px 9px" }}>
+                        🗑
+                      </Btn>
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {show && (
         <Modal
           title={editId ? "Edit notice" : "New notice"}
@@ -10952,11 +10984,7 @@ function NoticesView({ db, setDb, user }) {
             style={{ marginTop: 16, width: "100%", justifyContent: "center", opacity: busy ? 0.6 : 1 }}
             onClick={busy ? undefined : publish}
           >
-            {busy
-              ? "⏳ Saving…"
-              : editId
-                ? "💾 Save changes"
-                : "Publish"}
+            {busy ? "⏳ Saving…" : editId ? "💾 Save changes" : "📢 Publish to everyone"}
           </Btn>
         </Modal>
       )}
