@@ -17944,11 +17944,22 @@ const WA_REASON = {
 };
 // ভর্তি/ট্রায়ালের মেসেজও reason "reminder" নিয়ে আসে — ক্লাসের রিমাইন্ডার চেনা
 // যায় template-এর ঘর দিয়ে (queue_class_reminders কেবল সেগুলোতেই বসায়)
+// ⚠️ পুরনো ক্লাস-রিমাইন্ডারে template-এর ঘর থাকত না — সেগুলো "Message" হিসেবে
+// To send-এ আটকে থাকত (১০ দিন পরেও "১৮ মিনিট পরে ক্লাস")। তাই লেখা দেখেও চেনা হয়।
+const CLASS_REMINDER_TEXT = /class (starts|begins)|\(in \d+ min/i;
 const isClassReminder = (m) =>
-  m.reason === "reminder" && (m.template_params || []).length > 0;
+  m.reason === "reminder" && ((m.template_params || []).length > 0 || CLASS_REMINDER_TEXT.test(m.text || ""));
 // রিমাইন্ডার তৈরি হয় ক্লাসের ১০ মিনিট আগে — ৩০ মিনিট পেরোলে ক্লাস শুরু হয়ে
 // গেছে, তখন পাঠানোর আর মানে নেই
 const REMINDER_STALE_MIN = 30;
+// স্থগিতের খবর ক্লাসের দিনেই কাজের — এক দিন পেরোলে আর পাঠানোর মানে নেই
+const POSTPONE_STALE_MIN = 24 * 60;
+// বাকি সব (ভর্তি, ট্রায়াল, ফি) — এক সপ্তাহ পেরোলে পুরনো
+const MESSAGE_STALE_MIN = 7 * 24 * 60;
+const waAgeMin = (m) => (Date.now() - new Date(m.created_at).getTime()) / 60000;
+// সময় পেরিয়ে গেছে — WhatsApp পাতার "Missed" আর ড্যাশবোর্ডের গোনা, দুই জায়গায় একই নিয়ম
+const waStale = (m) =>
+  waAgeMin(m) > (isClassReminder(m) ? REMINDER_STALE_MIN : m.reason === "postpone" ? POSTPONE_STALE_MIN : MESSAGE_STALE_MIN);
 const REMINDER_LEAD_MIN = 10;
 const waDigits = (p) => String(p || "").replace(/\D/g, "");
 // "just now" / "5 min ago" / "3 h ago" — নইলে বাংলাদেশের তারিখ-সময়
@@ -18013,8 +18024,8 @@ function WaOutboxView({ user }) {
       () => notice("✔ Message copied"),
       () => notice("Could not copy — select the text and copy it yourself."),
     );
-  const ageMin = (m) => (Date.now() - new Date(m.created_at).getTime()) / 60000;
-  const stale = (m) => isClassReminder(m) && ageMin(m) > REMINDER_STALE_MIN;
+  const ageMin = waAgeMin;
+  const stale = waStale;
   const toSend = list.filter((m) => m.status !== "sent" && !stale(m));
   const missed = list.filter((m) => m.status !== "sent" && stale(m));
   const sent = list.filter((m) => m.status === "sent");
@@ -18066,7 +18077,7 @@ function WaOutboxView({ user }) {
                 ⏳ Sending…
               </Tag>
             )}
-            {m.status === "failed" && (
+            {m.status === "failed" && tab !== "missed" && (
               <Tag color={C.red} bg={C.redBg}>
                 ⚠ API failed — send by hand
               </Tag>
@@ -18143,7 +18154,7 @@ function WaOutboxView({ user }) {
 
   const empty = {
     send: ["✅", "Nothing waiting to be sent", "New reminders appear here 10 minutes before each class."],
-    missed: ["✅", "No missed reminders", "Reminders that were not sent before the class started show here."],
+    missed: ["✅", "Nothing missed", "Messages that were not sent in time show here."],
     sent: ["📤", "Nothing sent yet", "Messages you send will be listed here."],
   }[tab];
 
@@ -18221,7 +18232,12 @@ function WaOutboxView({ user }) {
               ))}
             {shown.map(card)}
           </div>
-          <div style={{ fontSize: 12, color: C.muted, marginTop: 12 }}>Messages from the last 30 days are shown.</div>
+          <div style={{ fontSize: 12, color: C.muted, marginTop: 12, lineHeight: 1.6 }}>
+            {tab === "missed"
+              ? "Too late to send now — a class reminder after the class has started, a postponement after one day, any other message after one week. Kept here only so you can see what did not go. "
+              : ""}
+            Messages from the last 30 days are shown.
+          </div>
         </>
       )}
     </Section>
@@ -20167,7 +20183,8 @@ function Overview({ db, courses, user, goTo }) {
           ).length,
         ),
       );
-      settle(api.waOutbox(), (d) => put("wa", (Array.isArray(d) ? d : []).filter((m) => m.status === "queued").length));
+      // WhatsApp পাতার "To send"-এর সমান — না-যাওয়া, আর সময় পেরোয়নি এমন
+      settle(api.waOutbox(), (d) => put("wa", (Array.isArray(d) ? d : []).filter((m) => m.status !== "sent" && !waStale(m)).length));
       settle(Promise.all([api.allStudents(), api.allTeachers()]), ([st, te]) =>
         setPeople({ students: st.length, teachers: te.length }),
       );
