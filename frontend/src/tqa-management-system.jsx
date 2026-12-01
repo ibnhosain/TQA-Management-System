@@ -9151,21 +9151,18 @@ function ProgressView({ db, setDb, courses, user }) {
 function AccountsView({ db }) {
   const [loading, setLoading] = useState(true); // প্রথম লোড শেষ হওয়ার আগে "কিছু নেই" না দেখাতে
   const [genDuesBusy, setGenDuesBusy] = useState(false);
-  const [fees, setFees] = useState(db.feePayments || []);
+  const [fees, setFees] = useState([]);
   const [salaries, setSalaries] = useState(db.teacherPayments || []);
   const [teachers, setTeachers] = useState([]);
   const [students, setStudents] = useState([]);
   const [duesMap, setDuesMap] = useState(db.dueMonths || {});
+  const [period, setPeriod] = useState("month"); // month | all
+  const [tab, setTab] = useState("income"); // income | salaries | sdues | tdues
 
   const loadData = async () => {
     try {
-      const [feesData, salData, usersData, duesData] = await Promise.all([
-        api.myFees(),
-        api.salaries(),
-        api.allUsers(),
-        api.myDues(),
-      ]);
-      setFees(feesData.map((p) => ({ ...p, amount: +p.amount })));
+      const [feesData, salData, usersData, duesData] = await Promise.all([api.myFees(), api.salaries(), api.allUsers(), api.myDues()]);
+      setFees(feesData.map(adaptFee));
       setSalaries(
         salData.map((p) => ({
           ...p,
@@ -9178,33 +9175,23 @@ function AccountsView({ db }) {
       setTeachers(
         usersData
           .filter((u) => u.role === "teacher")
-          .map((u) => ({
-            id: u.id,
-            name: u.name || u.name_bn,
-            salary: u.monthly_salary || u.salary || 0,
-            phone: u.phone,
-            email: u.email,
-            role: "teacher",
-          })),
+          .map((u) => ({ id: u.id, name: u.name || u.name_bn, salary: u.monthly_salary || u.salary || 0 })),
       );
       setStudents(
         usersData
           .filter((u) => u.role === "student")
-          .map((u) => ({
-            id: u.id,
-            name: u.name || u.name_bn,
-            fee: u.monthly_fee || 0,
-          })),
+          .map((u) => ({ id: u.id, name: u.name || u.name_bn, fee: u.monthly_fee || 0, currency: u.fee_currency || "BDT" })),
       );
       const dm = {};
       duesData.forEach((d) => {
+        if (d.waived) return; // মওকুফ করা মাস বকেয়া নয়
         const k = String(d.user || d.userId);
         if (!dm[k]) dm[k] = [];
         dm[k].push(d.month_label || d.month);
       });
       setDuesMap(dm);
     } catch {
-      /* keep mock */
+      /* নেট না থাকলে আগের তথ্যই থাকে */
     } finally {
       setLoading(false);
     }
@@ -9217,167 +9204,254 @@ function AccountsView({ db }) {
     setGenDuesBusy(true);
     try {
       const r = await api.generateMonthlyDues();
-      notice(`✔ This month’s dues created — ${bn(r.created)} new added`);
+      notice(`✔ This month’s dues created — ${r.created} new added`);
       await loadData();
     } catch (e) {
-      notice("Could not create dues —" + (e?.message || "Verify"));
+      notice("Could not create dues — " + (e?.data?.error || e?.message || "Please try again"));
     }
     setGenDuesBusy(false);
   };
-  const income = fees.reduce((s, p) => s + (+p.amount || 0), 0);
-  const expense = salaries.reduce((s, p) => s + (+p.amount || 0), 0);
-  // কোনো মাসে ইতিমধ্যে আংশিক পেমেন্ট হয়ে থাকলে কত জমা পড়েছে তা হিসাব — যতক্ষণ
-  // না সব মিলিয়ে পূর্ণ বেতনের সমান হয়, ততক্ষণ ব্যাকএন্ডে বকেয়া থেকেই যায়
-  // কোনো মাসে ইতিমধ্যে আংশিক পেমেন্ট হয়ে থাকলে কত জমা পড়েছে তা হিসাব — শুধু
-  // ভিউয়ের জন্য (স্ট্যাটাস দেখানো); এখান থেকে আর পেমেন্ট এডিট/তৈরি করা যায় না —
-  // পেমেন্ট দেওয়া ও রিসিট বানানো এখন "Teacher Report & Payment" পেজে
+
+  const now = new Date();
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const monthName = now.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  const inPeriod = (d) => period === "all" || String(d || "").slice(0, 7) === ym;
+  /* ⚠️ আগে সব ফি-পেমেন্ট আয় ধরা হতো — যাচাই না হওয়া বা বাতিল হওয়াটাও; আর
+     ডলারের টাকাও ৳-এর সাথে যোগ হতো। এখন কেবল যাচাই করা, মুদ্রা আলাদা। */
+  const verified = fees.filter((p) => p.status === "verified" && inPeriod(p.date));
+  const waiting = fees.filter((p) => p.status === "pending");
+  const paidOut = salaries.filter((p) => inPeriod(p.paid_at || p.date));
+  const sumCur = (rows, cur) => rows.filter((p) => (p.currency || "BDT") === cur).reduce((s, p) => s + (+p.amount || 0), 0);
+  const incomeBDT = sumCur(verified, "BDT");
+  const incomeUSD = sumCur(verified, "USD");
+  const expense = paidOut.reduce((s, p) => s + (+p.amount || 0), 0);
+  const dueStudents = students.filter((s) => (duesMap[String(s.id)] || []).length > 0);
+  const duePairs = dueStudents.map((s) => [(duesMap[String(s.id)] || []).length * (s.fee || 0), s.currency]);
+
+  // কোনো মাসে ইতিমধ্যে আংশিক পেমেন্ট হয়ে থাকলে কত জমা পড়েছে — শুধু দেখার জন্য;
+  // পেমেন্ট দেওয়া ও ভাউচার বানানো "Teacher Report & Payment" পাতায়
   const paidSoFar = (teacherId, month) =>
     salaries
-      .filter(
-        (p) =>
-          String(p.teacherId) === String(teacherId) && (p.month || p.month_label) === month,
-      )
+      .filter((p) => String(p.teacherId) === String(teacherId) && (p.month || p.month_label) === month)
       .reduce((s, p) => s + (+p.amount || 0), 0);
-  // এই উস্তাদকে কখনো কোনো বেতন দেওয়া হয়েছে কিনা (যেকোনো মাসে)
-  const everPaid = (teacherId) =>
-    salaries.some(
-      (p) => String(p.teacherId) === String(teacherId) && (+p.amount || 0) > 0,
-    );
+  const everPaid = (teacherId) => salaries.some((p) => String(p.teacherId) === String(teacherId) && (+p.amount || 0) > 0);
+  const teacherDues = teachers.filter((t) => (duesMap[String(t.id)] || []).length > 0);
+
+  const tabs = [
+    ["income", "Fees received", verified.length],
+    ["salaries", "Salaries paid", paidOut.length],
+    ["sdues", "Student dues", dueStudents.length],
+    ["tdues", "Teacher salaries", teachers.length],
+  ];
+  const row = { display: "flex", gap: 12, alignItems: "center", padding: "10px 14px", borderBottom: `1px solid ${C.line}`, flexWrap: "wrap" };
+  const amt = (v, c, color = C.text) => <b style={{ fontSize: 14.5, color, whiteSpace: "nowrap" }}>{money(v, c)}</b>;
+  const sub = { fontSize: 12.5, color: C.muted };
 
   return (
     <Section
       title="Accounts"
-      sub="Income (student fees) · Expenses (teacher salaries) · Dues — for viewing only"
+      sub="Money in (student fees) and money out (teacher salaries) — for viewing; payments are made on their own pages"
       action={
-        <Btn
-          kind="soft"
-          onClick={genDuesNow}
-          style={{ opacity: genDuesBusy ? 0.6 : 1 }}
-        >
+        <Btn kind="soft" onClick={genDuesNow} disabled={genDuesBusy} style={{ opacity: genDuesBusy ? 0.6 : 1 }}>
           {genDuesBusy ? "⏳ Creating…" : "🔄 Create this month's dues"}
         </Btn>
       }
     >
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-          gap: 10,
-          marginBottom: 16,
-        }}
-      >
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+        <div className="tqa-seg" role="tablist" aria-label="Period">
+          {[
+            ["month", monthName],
+            ["all", "All time"],
+          ].map(([k, l]) => (
+            <button key={k} className={period === k ? "on" : ""} onClick={() => setPeriod(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        {waiting.length > 0 && (
+          <span style={{ fontSize: 12.5, color: "#8a5a00", background: C.amberBg, padding: "5px 10px", borderRadius: 99 }}>
+            <Ico e="⏳" size={13} style={{ verticalAlign: -2 }} /> {waiting.length} fee {waiting.length === 1 ? "payment is" : "payments are"} waiting to be verified — not counted yet
+          </span>
+        )}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 16 }}>
         <Stat
           icon="📥"
-          label="Total income (fees)"
-          value={`৳${bn(income.toLocaleString("en"))}`}
+          label="Income (fees)"
+          value={money(incomeBDT, "BDT")}
+          note={`${incomeUSD ? `+ ${money(incomeUSD, "USD")} · ` : ""}${verified.length} verified ${verified.length === 1 ? "payment" : "payments"}`}
+          accent={C.emerald}
+          onClick={() => setTab("income")}
         />
         <Stat
           icon="📤"
-          label="Total expense (salaries)"
-          value={`৳${bn(expense.toLocaleString("en"))}`}
+          label="Expense (salaries)"
+          value={money(expense, "BDT")}
+          note={`${paidOut.length} ${paidOut.length === 1 ? "payment" : "payments"} to teachers`}
           accent={C.red}
+          onClick={() => setTab("salaries")}
         />
         <Stat
           icon="🏦"
           label="Balance"
-          value={`৳${bn((income - expense).toLocaleString("en"))}`}
-          accent={C.gold}
+          value={(incomeBDT - expense < 0 ? "−" : "") + money(Math.abs(incomeBDT - expense), "BDT")}
+          note={incomeUSD ? `Taka only — plus ${money(incomeUSD, "USD")} in dollars` : "Income minus salaries"}
+          accent={incomeBDT - expense < 0 ? C.red : C.gold}
+        />
+        <Stat
+          icon="⏰"
+          label="Fees still due"
+          value={dueStudents.length ? moneyMix(duePairs) : money(0, "BDT")}
+          note={dueStudents.length ? `${dueStudents.length} ${dueStudents.length === 1 ? "student" : "students"} · all months` : "No one owes fees"}
+          accent={dueStudents.length ? C.red : C.emerald}
+          onClick={() => setTab("sdues")}
         />
       </div>
-      {loading && <Loader text="Loading accounts" />}
-      <div style={{ ...S.card, marginBottom: 14, display: loading ? "none" : undefined }}>
-        <div style={{ fontWeight: 800, marginBottom: 10 }}>
-          <Ico e="👳" /> Teacher salaries
+
+      <div className="tqa-seg" role="tablist" aria-label="Details" style={{ marginBottom: 12 }}>
+        {tabs.map(([k, l, n]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+            {l} <span style={{ opacity: 0.7 }}>{n}</span>
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <Loader text="Loading accounts" />
+      ) : (
+        <div style={{ ...S.card, padding: 0, overflow: "hidden" }}>
+          {tab === "income" &&
+            (verified.length === 0 ? (
+              <div style={{ padding: 18 }}>
+                <EmptyState icon="📥" title="No fees received" text={period === "month" ? `No verified fee payment in ${monthName} yet.` : "No verified fee payment yet."} />
+              </div>
+            ) : (
+              verified
+                .slice()
+                .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+                .map((p) => (
+                  <div key={p.id} style={row}>
+                    <Initials name={p.studentName} size={34} tone="#2e6fa3" />
+                    <div style={{ flex: 1, minWidth: 160 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, color: C.text }}>{p.studentName || "—"}</div>
+                      <div style={sub}>
+                        {p.month} · {p.methodLabel}
+                        {p.date ? ` · ${fmtDate(p.date)}` : ""}
+                      </div>
+                    </div>
+                    {amt(p.amount, p.currency, C.emerald)}
+                  </div>
+                ))
+            ))}
+
+          {tab === "salaries" &&
+            (paidOut.length === 0 ? (
+              <div style={{ padding: 18 }}>
+                <EmptyState icon="📤" title="No salaries paid" text={period === "month" ? `No salary paid in ${monthName} yet.` : "No salary paid yet."} />
+              </div>
+            ) : (
+              paidOut
+                .slice()
+                .sort((a, b) => String(b.paid_at || b.date).localeCompare(String(a.paid_at || a.date)))
+                .map((p) => {
+                  const tId = p.teacherId || p.teacher;
+                  const tRec = teachers.find((t) => String(t.id) === String(tId));
+                  const tName = p.teacher_name || tRec?.name || userById(tId)?.name || "—";
+                  const remaining = Math.max(0, (tRec?.salary || 0) - paidSoFar(tId, p.month));
+                  return (
+                    <div key={p.id} style={row}>
+                      <Initials name={tName} size={34} tone={C.emerald} />
+                      <div style={{ flex: 1, minWidth: 160 }}>
+                        <div style={{ fontWeight: 600, fontSize: 14, color: C.text }}>{tName}</div>
+                        <div style={sub}>
+                          {p.month} · {p.method}
+                          {p.paid_at || p.date ? ` · ${fmtDate(p.paid_at || p.date)}` : ""}
+                        </div>
+                      </div>
+                      {remaining > 0 && (
+                        <Tag color={C.gold} bg={C.amberBg}>
+                          Part — {money(remaining, "BDT")} left
+                        </Tag>
+                      )}
+                      {amt(p.amount, "BDT", C.red)}
+                    </div>
+                  );
+                })
+            ))}
+
+          {tab === "sdues" &&
+            (dueStudents.length === 0 ? (
+              <div style={{ padding: 18 }}>
+                <EmptyState icon="✅" title="No fees due" text="Every student is up to date, Alhamdulillah." />
+              </div>
+            ) : (
+              dueStudents
+                .map((s) => ({ s, months: duesMap[String(s.id)] || [] }))
+                .sort((a, b) => b.months.length - a.months.length)
+                .map(({ s, months }) => (
+                  <div key={s.id} style={row}>
+                    <Initials name={s.name} size={34} tone="#2e6fa3" />
+                    <div style={{ flex: 1, minWidth: 160 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, color: C.text }}>{s.name}</div>
+                      <div style={sub}>
+                        {money(s.fee, s.currency)} a month · {months.join(", ")}
+                      </div>
+                    </div>
+                    <Tag color={C.red} bg={C.redBg}>
+                      {months.length} {months.length === 1 ? "month" : "months"}
+                    </Tag>
+                    {amt(months.length * (s.fee || 0), s.currency, C.red)}
+                  </div>
+                ))
+            ))}
+
+          {tab === "tdues" &&
+            (teachers.length === 0 ? (
+              <div style={{ padding: 18 }}>
+                <EmptyState icon="👳" title="No teachers yet" text="Teachers and their salaries appear here." />
+              </div>
+            ) : (
+              teachers.map((t) => {
+                const dues = duesMap[String(t.id)] || db.dueMonths?.[t.id] || [];
+                const month = dues[0];
+                const paid = month ? paidSoFar(t.id, month) : 0;
+                const remaining = Math.max(0, (t.salary || 0) - paid);
+                return (
+                  <div key={t.id} style={row}>
+                    <Initials name={t.name} size={34} tone={C.emerald} />
+                    <div style={{ flex: 1, minWidth: 160 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14, color: C.text }}>{t.name}</div>
+                      <div style={sub}>{money(t.salary, "BDT")} a month</div>
+                    </div>
+                    {/* ⚠️ আগে বকেয়ার রেকর্ড না থাকলেই "পরিশোধিত ✔" দেখাত। কিন্তু
+                        বকেয়া তৈরি হয় মাসিক কাজ চললে — নতুন উস্তাদের ক্ষেত্রে কোনো
+                        বকেয়াই থাকে না, ফলে এক টাকা না দিয়েও "Paid" দেখাত।
+                        এখন আসল বেতনের রেকর্ড দেখে বলা হয়। */}
+                    {dues.length ? (
+                      <Tag color={C.red} bg={C.redBg}>
+                        Due: {month}
+                        {paid > 0 ? ` — ${money(remaining, "BDT")} left` : ""}
+                        {dues.length > 1 ? ` +${dues.length - 1} more` : ""}
+                      </Tag>
+                    ) : everPaid(t.id) ? (
+                      <Tag>✔ Paid</Tag>
+                    ) : (
+                      <Tag color={C.gold} bg={C.amberBg}>
+                        No salary paid yet
+                      </Tag>
+                    )}
+                  </div>
+                );
+              })
+            ))}
         </div>
-        <Table
-          head={["Name", "Monthly salary", "Dues months"]}
-          rows={teachers.map((t) => {
-            const dues = duesMap[String(t.id)] || db.dueMonths?.[t.id] || [];
-            const month = dues[0];
-            const salary = t.salary || t.monthly_salary || 0;
-            const paid = month ? paidSoFar(t.id, month) : 0;
-            const remaining = Math.max(0, salary - paid);
-            return [
-              t.name,
-              `৳${bn(salary.toLocaleString("en"))}`,
-              /* ⚠️ আগে বকেয়ার রেকর্ড না থাকলেই "পরিশোধিত ✔" দেখাত। কিন্তু
-                 বকেয়া তৈরি হয় মাসিক cron চললে — নতুন উস্তাদের ক্ষেত্রে বা
-                 cron না চললে কোনো বকেয়াই থাকে না, ফলে এক টাকা বেতন না
-                 দিয়েও "Paid" দেখাত। এখন আসল বেতনের রেকর্ড দেখে বলা হয়। */
-              dues.length ? (
-                <Tag key="d" color={C.red} bg={C.redBg}>
-                  {month}
-                  {paid > 0
-                    ? ` — ৳${bn(paid.toLocaleString("en"))} received, ৳${bn(remaining.toLocaleString("en"))} due`
-                    : ""}
-                </Tag>
-              ) : everPaid(t.id) ? (
-                <Tag key="d">Paid ✔</Tag>
-              ) : (
-                <Tag key="d" color={C.red} bg={C.redBg}>
-                  No salary has been paid yet
-                </Tag>
-              ),
-            ];
-          })}
-        />
-      </div>
-      <div style={{ ...S.card, marginBottom: 14 }}>
-        <div style={{ fontWeight: 800, marginBottom: 10 }}>
-          <Ico e="📤" /> Salary payment history
+      )}
+      {!loading && (tab === "tdues" || tab === "salaries") && teacherDues.length > 0 && (
+        <div style={{ fontSize: 12.5, color: C.muted, marginTop: 8 }}>
+          <Ico e="💡" /> Pay salaries and make vouchers on the Teacher Report & Payment page.
         </div>
-        <Table
-          head={["Teacher", "Month", "Amount", "Date", "Method", "Status"]}
-          rows={salaries.map((p) => {
-            const tId = p.teacherId || p.teacher;
-            const tRec = teachers.find((t) => String(t.id) === String(tId));
-            const tName = p.teacher_name || tRec?.name || userById(tId)?.name || "—";
-            const monthLbl = p.month || p.month_label;
-            const salary = tRec?.salary || 0;
-            const totalPaid = paidSoFar(tId, monthLbl);
-            const remaining = Math.max(0, salary - totalPaid);
-            return [
-              tName,
-              monthLbl,
-              `৳${bn((+p.amount || 0).toLocaleString("en"))}`,
-              fmtDate(p.paid_at || p.date),
-              p.method,
-              remaining > 0 ? (
-                <Tag key="s" color={C.gold} bg={C.amberBg}>
-                  ⚠️ Partial — ৳{bn(remaining.toLocaleString("en"))} remaining
-                </Tag>
-              ) : (
-                <Tag key="s">✅ Verified</Tag>
-              ),
-            ];
-          })}
-          empty="No payment history"
-          loading={loading}
-        />
-      </div>
-      <div style={{ ...S.card, display: loading ? "none" : undefined }}>
-        <div style={{ fontWeight: 800, marginBottom: 10 }}>
-          <Ico e="📥" /> Student fee dues
-        </div>
-        <Table
-          head={["Student", "Monthly fee", "Dues months", "Dues amount"]}
-          rows={students
-            .filter((s) => (duesMap[String(s.id)] || []).length > 0)
-            .map((s) => {
-              const months = duesMap[String(s.id)] || [];
-              return [
-                s.name,
-                `৳${bn((s.fee || 0).toLocaleString("en"))}`,
-                months.join(", "),
-                <Tag key="t" color={C.red} bg={C.redBg}>
-                  ৳{bn((months.length * (s.fee || 0)).toLocaleString("en"))}
-                </Tag>,
-              ];
-            })}
-          empty="No dues ✔"
-          loading={loading}
-        />
-      </div>
+      )}
     </Section>
   );
 }
