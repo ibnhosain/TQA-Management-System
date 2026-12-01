@@ -10,6 +10,8 @@ import { STEPS } from "./steps";
 import { ASSET_VERSION } from "./version";
 import { makeScene, setProps } from "./scene";
 import Turn360 from "./Turn360.jsx";
+import { Camera, Film, Pause, Play } from "lucide-react";
+import { Mosque } from "../icons";
 import FocusBadge from "./FocusBadge.jsx";
 
 const GROUPS = [["wudu", "Wudu", "অজু"], ["boy", "Salah — Boys", "নামাজ — ছেলে"], ["girl", "Salah — Girls", "নামাজ — মেয়ে"]];
@@ -108,15 +110,18 @@ export default function SalahLearn() {
 
   const groupSteps = STEPS.map((s, i) => ({ ...s, i })).filter((s) => s.group === st.group);
   const go = (i) => setIdx((i + STEPS.length) % STEPS.length);
-  const btn = { border: "1px solid #CFE0D5", background: "#fff", color: "#123F28", borderRadius: 999, padding: "7px 14px", cursor: "pointer", font: "inherit" };
+  const btn = { border: "1px solid #CFE0D5", background: "#fff", color: "#123F28", borderRadius: 999, padding: "7px 14px", cursor: "pointer", font: "inherit", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 };
   const on = { ...btn, background: "#1A5C3A", color: "#fff", borderColor: "#1A5C3A" };
 
   return (
     <div onCopy={block} onCut={block} onContextMenu={block} onDragStart={block}
       style={{ userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}>
-      <h2 style={{ margin: "0 0 2px" }}>🕌 Learn Salah <span style={{ fontSize: 15, color: "#5B6B62", fontWeight: 500 }}>· নামাজ শিক্ষা</span></h2>
-      <p style={{ margin: "0 0 2px", color: "#1F2A24", fontSize: 16 }}>Wudu and salah the Hanafi way. Drag the picture with your finger to turn the child all the way round, or press 🎬 Moving to see each step being done.</p>
-      <p style={{ margin: "0 0 14px", color: "#5B6B62", fontSize: 13 }}>হানাফি নিয়মে অজু ও নামাজ — আঙুল দিয়ে টেনে ছবি চারদিকে ঘোরান, আর 🎬 চাপলে প্রতিটি ধাপ চলতে দেখবেন।</p>
+      <h2 style={{ margin: "0 0 4px", display: "flex", alignItems: "center", gap: 10, fontSize: 24, fontWeight: 700, color: "#123F28" }}>
+        <span style={{ width: 38, height: 38, borderRadius: 12, background: "#E7F2EB", color: "#1A5C3A", display: "grid", placeItems: "center" }}><Mosque size={20} /></span>
+        Learn Salah <span style={{ fontSize: 15, color: "#5B6B62", fontWeight: 500 }}>· নামাজ শিক্ষা</span>
+      </h2>
+      <p style={{ margin: "0 0 2px", color: "#1F2A24", fontSize: 16 }}>Wudu and salah the Hanafi way. Drag the picture with your finger to turn the child all the way round, or press Moving to see each step being done.</p>
+      <p style={{ margin: "0 0 14px", color: "#5B6B62", fontSize: 13 }}>হানাফি নিয়মে অজু ও নামাজ — আঙুল দিয়ে টেনে ছবি চারদিকে ঘোরান, আর Moving চাপলে প্রতিটি ধাপ চলতে দেখবেন।</p>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
         {GROUPS.map(([g, label, bn]) => (
           <button key={g} style={st.group === g ? on : btn} onClick={() => go(STEPS.findIndex((s) => s.group === g))}>{label} <small style={{ opacity: 0.75, fontSize: 11 }}>{bn}</small></button>
@@ -140,9 +145,9 @@ export default function SalahLearn() {
         {mode === "photo" && photoStatus && <div style={{ position: "absolute", inset: 0, bottom: 56, display: "grid", placeItems: "center", color: "#123F28", background: "rgba(251,248,241,.7)" }}>{photoStatus}</div>}
         {mode === "move" && status && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#123F28", background: "rgba(251,248,241,.7)" }}>{status}</div>}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center", padding: 10, borderTop: "1px solid #E5EEE8", background: "#fff" }}>
-          <button style={mode === "photo" ? on : btn} onClick={() => setMode("photo")}>📷 360° Photo</button>
-          <button style={mode === "move" ? on : btn} onClick={() => setMode("move")}>🎬 Moving</button>
-          <button style={playing ? btn : on} onClick={() => setPlaying((p) => !p)}>{playing ? "⏸ Pause" : "▶ Play"}</button>
+          <button style={mode === "photo" ? on : btn} onClick={() => setMode("photo")}><Camera size={16} /> 360° Photo</button>
+          <button style={mode === "move" ? on : btn} onClick={() => setMode("move")}><Film size={16} /> Moving</button>
+          <button style={playing ? btn : on} onClick={() => setPlaying((p) => !p)}>{playing ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Play</>}</button>
           {["front", "side", "back"].map((d) => (
             <button key={d} style={btn} onClick={() => (mode === "photo" ? setPhotoView({ dir: d, t: Date.now() }) : view(d))}>{d[0].toUpperCase() + d.slice(1)}</button>
           ))}

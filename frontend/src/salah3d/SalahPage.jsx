@@ -14,7 +14,8 @@ export default function SalahPage() {
     if (!hasToken()) return;
     getMe().then((u) => setState(ALLOWED.includes(u?.role) ? "ok" : "denied")).catch(() => setState("out"));
   }, []);
-  const shell = { minHeight: "100vh", background: "#F4F8F5", fontFamily: "inherit" };
+  // অ্যাপের মোড়ক ছাড়া আলাদা পেজ — নিজে ফন্ট না বললে ব্রাউজারের serif ফন্ট আসত
+  const shell = { minHeight: "100vh", background: "#F4F8F5", fontFamily: "'Inter', 'Hind Siliguri', system-ui, sans-serif", color: "#1F2A24" };
   const bar = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 16px", background: "#123F28", color: "#fff" };
   const back = <a href="/" style={{ color: "#F3D58A", textDecoration: "none", fontWeight: 600 }}>← Back to the app</a>;
   if (state !== "ok") {
