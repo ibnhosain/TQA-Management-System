@@ -15753,7 +15753,7 @@ function LeaveView({ db, setDb, user }) {
     to: todayISO(),
     reason: "",
   });
-  const [leaves, setLeaves] = useState(db.leaves || []);
+  const [leaves, setLeaves] = useState([]);
   const [loading, setLoading] = useState(true); // প্রথম লোড শেষ হওয়ার আগে "কিছু নেই" না দেখাতে
   const canApply = user.role !== "director";
 
@@ -15786,9 +15786,24 @@ function LeaveView({ db, setDb, user }) {
     user.role === "student" || user.role === "teacher"
       ? leaves.filter((l) => String(l.userId) === String(user.id))
       : leaves;
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState("waiting"); // waiting | decided | all
+  const [openId, setOpenId] = useState(null); // কোন সিদ্ধান্ত-হওয়া দরখাস্তের চিঠি খোলা
+  const isStaff = isDir(user) || user.role === "admin";
+  // কারণের শেষে দাঁড়ি না থাকলে চিঠিতে পরের বাক্য গায়ে লেগে যেত ("Fever In these…")
+  const sentence = (r) => {
+    const t = String(r || "").trim();
+    return t && !/[.!?।]$/.test(t) ? t + "." : t;
+  };
+  const daysOf = (l) => {
+    const n = Math.round((new Date(l.to + "T00:00:00") - new Date(l.from + "T00:00:00")) / 86400000) + 1;
+    return isNaN(n) || n < 1 ? 1 : n;
+  };
   const submit = async () => {
-    if (!f.reason.trim())
-      return notice(T("ছুটির কারণ লিখুন।", "Please write the reason for leave."));
+    if (busy) return;
+    if (!f.reason.trim()) return notice("Please write the reason for leave.");
+    if (f.to < f.from) return notice("The last day cannot be before the first day.");
+    setBusy(true);
     try {
       await api.applyLeave({
         leave_type: f.type,
@@ -15797,16 +15812,13 @@ function LeaveView({ db, setDb, user }) {
         reason: f.reason,
       });
       await loadData();
-      notice(T("✔ ছুটির আবেদন জমা হয়েছে।", "✔ Leave application submitted."));
+      notice("✔ Leave application submitted.");
     } catch (e) {
-      notice(
-        T(
-          "আবেদন জমা দিতে ব্যর্থ — ",
-          "Failed to submit application — ",
-        ) + (e?.data?.error || e?.message || T("Please try again", "Check your connection and try again")),
-      );
+      notice("Failed to submit application — " + (e?.data?.error || e?.message || "Please try again"));
+      setBusy(false);
       return;
     }
+    setBusy(false);
     setShow(false);
     setF({ type: "অসুস্থতা", from: todayISO(), to: todayISO(), reason: "" });
   };
@@ -15816,10 +15828,7 @@ function LeaveView({ db, setDb, user }) {
       await loadData();
       notice("✔ The leave application has been sent to the director.");
     } catch (e) {
-      notice(
-        "Could not send application —" +
-          (e?.data?.error || e?.message || "Please try again"),
-      );
+      notice("Could not send application — " + (e?.data?.error || e?.message || "Please try again"));
     }
   };
   const decide = async (l, ok) => {
@@ -15828,93 +15837,160 @@ function LeaveView({ db, setDb, user }) {
       await loadData();
       notice(ok ? "✔ Leave approved." : "✔ Leave rejected.");
     } catch (e) {
-      notice(
-        "Could not save decision —" +
-          (e?.data?.error || e?.message || "Please try again"),
-      );
+      notice("Could not save decision — " + (e?.data?.error || e?.message || "Please try again"));
     }
   };
+  const reject = (l, name) =>
+    askConfirm(`Reject ${name}'s leave application?`, () => decide(l, false), { yes: "Yes, reject", no: "Cancel" });
   const stTag = (s) =>
     s === "pending_admin" ? (
       <Tag color={"#a16207"} bg={C.amberBg}>
-        {T("⏳ এডমিনের কাছে", "⏳ With Admin")}
+        ⏳ With admin
       </Tag>
     ) : s === "forwarded" ? (
       <Tag color={C.blue} bg={C.blueBg}>
-        {T("📤 পরিচালকের কাছে", "📤 With Director")}
+        📤 With director
       </Tag>
     ) : s === "approved" ? (
-      <Tag>{T("মঞ্জুর ✔", "Approved ✔")}</Tag>
+      <Tag>✔ Approved</Tag>
     ) : (
       <Tag color={C.red} bg={C.redBg}>
-        {T("নামঞ্জুর ✘", "Rejected ✘")}
+        ✘ Rejected
       </Tag>
     );
+  const roleWord = (r) => (r === "student" ? "student" : r === "teacher" ? "teacher" : "admin");
+  const letter = (l, apName, apRole) =>
+    apRole === "student" ? (
+      <>
+        <div>Date: {fmtDate(l.date)}</div>
+        <div>
+          To,
+          <br />
+          The Director,
+          <br />
+          Tarbiyatul Quran Academy
+        </div>
+        <div style={{ margin: "6px 0" }}>
+          <b>Subject: Application for Leave ({LEAVE_TYPE_EN[l.type] || l.type}).</b>
+        </div>
+        <div>
+          Dear Sir,
+          <br />I am {apName}, a student of your institution. {sentence(l.reason)} In light of this, I kindly request you to grant me leave
+          from {fmtDate(l.from)} to {fmtDate(l.to)}.
+        </div>
+        <div style={{ marginTop: 6 }}>
+          Sincerely,
+          <br />
+          <b>{apName}</b>
+        </div>
+      </>
+    ) : (
+      <>
+        <div>Date: {fmtDate(l.date)}</div>
+        <div>
+          To,
+          <br />
+          Respected Director,
+          <br />
+          Tarbiyatul Quran Academy
+        </div>
+        <div style={{ margin: "6px 0" }}>
+          <b>Subject: Application for Leave ({LEAVE_TYPE_EN[l.type] || l.type}).</b>
+        </div>
+        <div>
+          Dear Sir,
+          <br />I respectfully submit that I, {apName}, am a {roleWord(apRole)} of your institution. {sentence(l.reason)} In these
+          circumstances, I humbly request that you kindly grant me leave from {fmtDate(l.from)} to {fmtDate(l.to)}.
+        </div>
+        <div style={{ marginTop: 6 }}>
+          Sincerely,
+          <br />
+          <b>{apName}</b>
+        </div>
+      </>
+    );
+
+  const waiting = list.filter((l) => l.status === "pending_admin" || l.status === "forwarded");
+  const decided = list.filter((l) => l.status === "approved" || l.status === "rejected");
+  const ym = todayISO().slice(0, 7);
+  const approvedNow = decided.filter((l) => l.status === "approved" && (String(l.from).slice(0, 7) === ym || String(l.to).slice(0, 7) === ym));
+  const shown = (tab === "waiting" ? waiting : tab === "decided" ? decided : list)
+    .slice()
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+
   return (
     <Section
-      title={T("Leave Application", "Leave Application")}
-      sub={T(
-        "দরখাস্ত ফরম পূরণ করে জমা দিন — এডমিন দেখে পরিচালক বরাবর পাঠাবেন, মঞ্জুরের ক্ষমতা কেবল পরিচালকের",
-        "Fill out and submit the application form — the admin will forward it to the director, who alone can approve it",
-      )}
-      action={
-        canApply && (
-          <Btn onClick={() => setShow(true)}>
-            {T("✍️ ছুটির দরখাস্ত লিখুন", "✍️ Write Leave Application")}
-          </Btn>
-        )
+      title="Leave Application"
+      sub={
+        isDir(user)
+          ? "Leave requests from teachers and students — only you can approve them"
+          : user.role === "admin"
+            ? "Check each request and send it to the director, who approves it"
+            : "Write a leave request — the admin sends it to the director, who approves it"
       }
+      action={canApply && <Btn onClick={() => setShow(true)}>✍️ Write leave application</Btn>}
     >
+      {isStaff && !loading && list.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 14 }}>
+          <Stat
+            icon="⏳"
+            label="Waiting"
+            value={String(waiting.length)}
+            note={waiting.length ? (isDir(user) ? "Need your decision" : "Send them to the director") : "Nothing waiting"}
+            accent={waiting.length ? C.gold : C.emerald}
+            onClick={() => setTab("waiting")}
+          />
+          <Stat icon="✅" label="On leave this month" value={String(approvedNow.length)} note="Approved requests" accent={C.emerald} onClick={() => setTab("decided")} />
+          <Stat icon="📋" label="All requests" value={String(list.length)} note={`${decided.length} decided`} accent={C.blue} onClick={() => setTab("all")} />
+        </div>
+      )}
+      {!loading && list.length > 0 && (
+        <div className="tqa-seg" role="tablist" aria-label="Leave" style={{ marginBottom: 14 }}>
+          {[
+            ["waiting", "Waiting", waiting.length],
+            ["decided", "Decided", decided.length],
+            ["all", "All", list.length],
+          ].map(([k, l, n]) => (
+            <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+              {l} <span style={{ opacity: 0.7 }}>{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div style={{ display: "grid", gap: 10 }}>
-        {loading && <Loader text={T("Loading", "Loading")} />}
+        {loading && <Loader text="Loading leave applications" />}
         {!loading && list.length === 0 && (
-          <div style={{ ...S.card, color: C.muted, textAlign: "center" }}>
-            {T("কোনো ছুটির আবেদন নেই।", "No leave applications.")}
-          </div>
+          <EmptyState
+            icon="✉️"
+            title="No leave applications"
+            text={canApply ? "Need a day off? Write a leave application — it reaches the director." : "Leave requests from teachers and students appear here."}
+            action={canApply && <Btn onClick={() => setShow(true)}>✍️ Write leave application</Btn>}
+          />
         )}
-        {list.map((l) => {
+        {!loading && list.length > 0 && shown.length === 0 && (
+          <EmptyState icon="✅" title={tab === "waiting" ? "Nothing waiting" : "Nothing here yet"} text="Requests move here once they are decided." />
+        )}
+        {shown.map((l) => {
           const apName = l.applicant_name || userById(l.userId)?.name || "—";
-          const apRole =
-            l.applicant_role || userById(l.userId)?.role || "student";
+          const apRole = l.applicant_role || userById(l.userId)?.role || "student";
+          const pending = l.status === "pending_admin" || l.status === "forwarded";
+          const open = pending || openId === l.id;
+          const col = l.status === "approved" ? C.green : l.status === "rejected" ? C.red : C.gold;
+          const n = daysOf(l);
           return (
-            <div
-              key={l.id}
-              style={{
-                ...S.card,
-                padding: 0,
-                overflow: "hidden",
-                borderLeft: `4px solid ${l.status === "approved" ? C.green : l.status === "rejected" ? C.red : C.gold}`,
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  padding: "12px 16px",
-                  flexWrap: "wrap",
-                }}
-              >
+            <div key={l.id} style={{ ...S.card, padding: 0, overflow: "hidden", borderLeft: `4px solid ${col}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", flexWrap: "wrap" }}>
+                <Initials name={apName} size={38} tone={apRole === "student" ? "#2e6fa3" : C.emerald} />
                 <div style={{ flex: 1, minWidth: 200 }}>
-                  <b style={{ fontSize: 14 }}>{apName}</b>{" "}
-                  <Tag color={C.blue} bg={C.blueBg}>
-                    {T(
-                      apRole === "student"
-                        ? "Student"
-                        : apRole === "teacher"
-                          ? "Ustadh / Ustadha"
-                          : "Admin",
-                      apRole === "student"
-                        ? "Student"
-                        : apRole === "teacher"
-                          ? "Teacher"
-                          : "Admin",
-                    )}
-                  </Tag>
-                  <div style={{ fontSize: 12.5, color: C.muted }}>
-                    {T(l.type, LEAVE_TYPE_EN[l.type] || l.type)} ·{" "}
-                    {fmtDate(l.from)} — {fmtDate(l.to)} ·{" "}
-                    {T("আবেদন", "Applied")}: {fmtDate(l.date)}
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <b style={{ fontSize: 14.5, color: C.text }}>{apName}</b>
+                    <Tag color={C.blue} bg={C.blueBg}>
+                      {apRole === "student" ? "Student" : apRole === "teacher" ? "Teacher" : "Admin"}
+                    </Tag>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+                    {LEAVE_TYPE_EN[l.type] || l.type} · {fmtDate(l.from)}
+                    {l.to !== l.from ? ` — ${fmtDate(l.to)}` : ""} · <b style={{ color: C.text }}>{n} {n === 1 ? "day" : "days"}</b> · applied {fmtDate(l.date)}
                   </div>
                 </div>
                 {stTag(l.status)}
@@ -15923,90 +15999,28 @@ function LeaveView({ db, setDb, user }) {
                     📤 Send to the director
                   </Btn>
                 )}
-                {isDir(user) &&
-                  (l.status === "pending_admin" ||
-                    l.status === "forwarded") && (
-                    <span style={{ display: "flex", gap: 6 }}>
-                      <Btn sm onClick={() => decide(l, true)}>
-                        ✔ Approved
-                      </Btn>
-                      <Btn sm kind="danger" onClick={() => decide(l, false)}>
-                        ✘ Reject
-                      </Btn>
-                    </span>
-                  )}
-              </div>
-              {/* দরখাস্ত ফরমেট */}
-              <div
-                style={{
-                  borderTop: `1px dashed ${C.line}`,
-                  background: "#fffdf8",
-                  padding: "14px 18px",
-                  fontSize: 13,
-                  lineHeight: 1.8,
-                }}
-              >
-                {user.role === "student" ? (
-                  <>
-                    <div>Date: {fmtDate(l.date)}</div>
-                    <div>
-                      To,
-                      <br />
-                      The Director,
-                      <br />
-                      Tarbiyatul Quran Academy
-                    </div>
-                    <div style={{ margin: "6px 0" }}>
-                      <b>Subject: Application for Leave ({LEAVE_TYPE_EN[l.type] || l.type}).</b>
-                    </div>
-                    <div>
-                      Dear Sir,
-                      <br />
-                      I am {apName}, a {apRole === "student" ? "student" : apRole === "teacher" ? "teacher" : "admin"}{" "}
-                      of your institution. {l.reason} In light of this, I
-                      kindly request you to grant me leave from{" "}
-                      {fmtDate(l.from)} to {fmtDate(l.to)}.
-                    </div>
-                    <div style={{ marginTop: 6 }}>
-                      Sincerely,
-                      <br />
-                      <b>{apName}</b>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div>Date: {fmtDate(l.date)}</div>
-                    <div>
-                      To,
-                      <br />
-                      Respected Director,
-                      <br />
-                      Tarbiyatul Quran Academy
-                    </div>
-                    <div style={{ margin: "6px 0" }}>
-                      <b>Subject: Application for Leave ({LEAVE_TYPE_EN[l.type] || l.type}).</b>
-                    </div>
-                    <div>
-                      Dear Sir,
-                      <br />
-                      I respectfully submit that I, {apName}, am a{" "}
-                      {apRole === "student"
-                        ? "Student"
-                        : apRole === "teacher"
-                          ? "Teacher"
-                          : "Admin"}{" "}
-                      of your institution. {l.reason} In these circumstances, I humbly
-                      request that you kindly grant me leave from {fmtDate(l.from)} to{" "}
-                      {fmtDate(l.to)}.
-                    </div>
-                    <div style={{ marginTop: 6 }}>
-                      Sincerely,
-                      <br />
-                      <b>{apName}</b>
-                    </div>
-                  </>
+                {isDir(user) && pending && (
+                  <span style={{ display: "flex", gap: 6 }}>
+                    <Btn sm kind="danger" onClick={() => reject(l, apName)}>
+                      ✘ Reject
+                    </Btn>
+                    <Btn sm onClick={() => decide(l, true)}>
+                      ✔ Approve
+                    </Btn>
+                  </span>
+                )}
+                {!pending && (
+                  <Btn sm kind="ghost" onClick={() => setOpenId(openId === l.id ? null : l.id)}>
+                    {open ? "Hide letter" : "Read letter"}
+                  </Btn>
                 )}
               </div>
+              {/* দরখাস্ত ফরমেট */}
+              {open && (
+                <div style={{ borderTop: `1px dashed ${C.line}`, background: "#fffdf8", padding: "14px 18px", fontSize: 13, lineHeight: 1.8 }}>
+                  {letter(l, apName, apRole)}
+                </div>
+              )}
             </div>
           );
         })}
@@ -16086,7 +16100,7 @@ function LeaveView({ db, setDb, user }) {
                 <br />
                 <b>Subject: Application for Leave ({LEAVE_TYPE_EN[f.type] || f.type}).</b>
                 <br />
-                Dear Sir, I am {user.name}. {f.reason || "..."} In light of
+                Dear Sir, I am {user.name}. {sentence(f.reason) || "..."} In light of
                 this, I kindly request you to grant me leave from{" "}
                 {fmtDate(f.from)} to {fmtDate(f.to)}.
                 <br />
@@ -16098,7 +16112,7 @@ function LeaveView({ db, setDb, user }) {
                 <br />
                 <b>Subject: Application for Leave ({LEAVE_TYPE_EN[f.type] || f.type}).</b>
                 <br />
-                Dear Sir, I respectfully submit that I am {user.name}. {f.reason || "..."}{" "}
+                Dear Sir, I respectfully submit that I am {user.name}. {sentence(f.reason) || "..."}{" "}
                 In these circumstances, I humbly request that you kindly grant me
                 leave from {fmtDate(f.from)} to {fmtDate(f.to)}.
                 <br />
@@ -16106,11 +16120,8 @@ function LeaveView({ db, setDb, user }) {
               </>
             )}
           </div>
-          <Btn
-            style={{ marginTop: 14, width: "100%", justifyContent: "center" }}
-            onClick={submit}
-          >
-            {T("দরখাস্ত জমা দিন", "Submit Application")}
+          <Btn style={{ marginTop: 14, width: "100%", justifyContent: "center", opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={submit}>
+            {busy ? "⏳ Submitting…" : "📤 Submit application"}
           </Btn>
         </Modal>
       )}
