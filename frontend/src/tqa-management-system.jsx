@@ -16120,19 +16120,15 @@ function LeaveView({ db, setDb, user }) {
 
 /* ═══════════════ ভাউচার/রিসিট — পাঠানো রিসিট প্রাপকের পোর্টালে ═══════════════ */
 function MyReceiptsView({ db, user }) {
-  const T = (_bnText, enText) => enText;
-  const [receipts, setReceipts] = useState(
-    (db.sentReceipts || []).filter(
-      (x) => String(x.toUserId) === String(user.id),
-    ),
-  );
+  const [receipts, setReceipts] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     api
       .myReceipts()
-      .then((data) => {
+      .then((data) =>
         setReceipts(
-          data.map((r) => ({
+          (data || []).map((r) => ({
             id: r.id,
             toUserId: r.to_user || r.toUserId,
             kind: r.kind,
@@ -16140,57 +16136,63 @@ function MyReceiptsView({ db, user }) {
             amount: r.amount,
             method: r.method,
             date: r.sent_at ? fmtDate(r.sent_at) : r.date || todayISO(),
-            rawDate: r.sent_at || r.date || todayISO(), // রিসিট ডকুমেন্টে সবসময় ইংরেজি তারিখ দেখাতে (তালিকার ভাষা-নির্ভর তারিখের বাইরে)
+            rawDate: r.sent_at || r.date || todayISO(), // রিসিট ডকুমেন্টে সবসময় ইংরেজি তারিখ দেখাতে
             sentBy: r.sent_by_name || r.sentBy || "—",
           })),
-        );
-      })
+        ),
+      )
       .catch(() => {
-        /* keep mock */
-      });
+        /* নেট না থাকলে ফাঁকা — নিচে বার্তা */
+      })
+      .finally(() => setLoading(false));
   }, [user.id]);
 
+  const open = (x) =>
+    printReceipt({ ...x, date: fmtDateEn(x.rawDate), method: methodEn(x.method), noSend: true }, user, x.kind);
+  const year = String(new Date().getFullYear());
+  const list = receipts.slice().sort((a, b) => String(b.rawDate).localeCompare(String(a.rawDate)));
+  const thisYear = list.filter((x) => String(x.rawDate).startsWith(year));
+  const total = thisYear.reduce((s, x) => s + (+x.amount || 0), 0);
+  const latest = list[0];
+
   return (
-    <Section
-      title={T("ভাউচার / রিসিট", "Vouchers / Receipts")}
-      sub={T(
-        "একাডেমি থেকে আপনার জন্য পাঠানো রিসিট ও ভাউচার — দেখুন, প্রিন্ট বা PDF সেভ করুন",
-        "Receipts and vouchers sent to you by the academy — view, print, or save as PDF",
+    <Section title="Vouchers / Receipts" sub="Vouchers and receipts the academy sent you — open one to view, print or save as PDF">
+      {loading ? (
+        <Loader text="Loading vouchers" />
+      ) : list.length === 0 ? (
+        <EmptyState icon="🧾" title="No vouchers yet" text="When the academy pays you, the voucher appears here." />
+      ) : (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginBottom: 14 }}>
+            <Stat icon="💵" label={`Received in ${year}`} value={money(total, "BDT")} note={`${thisYear.length} ${thisYear.length === 1 ? "voucher" : "vouchers"}`} accent={C.emerald} />
+            {latest && (
+              <Stat icon="🧾" label="Latest voucher" value={money(latest.amount, "BDT")} note={`${latest.month || latest.kind} · ${latest.date}`} accent={C.gold} onClick={() => open(latest)} />
+            )}
+          </div>
+          <div style={{ ...S.card, padding: 0, overflow: "hidden" }}>
+            {list.map((x) => (
+              <div key={x.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px", borderBottom: `1px solid ${C.line}`, flexWrap: "wrap" }}>
+                <span style={{ width: 38, height: 38, borderRadius: 11, background: C.greenBg, color: C.emerald, display: "grid", placeItems: "center", flexShrink: 0 }}>
+                  <Ico e="🧾" size={18} style={{ verticalAlign: 0 }} />
+                </span>
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14.5, color: C.text }}>
+                    {x.month || "—"} <span style={{ fontWeight: 400, color: C.muted, fontSize: 13 }}>· {x.kind}</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: C.muted, marginTop: 2 }}>
+                    {x.date}
+                    {x.method ? ` · ${methodEn(x.method)}` : ""} · sent by {x.sentBy}
+                  </div>
+                </div>
+                <b style={{ fontSize: 15, color: C.text, whiteSpace: "nowrap" }}>{money(x.amount, "BDT")}</b>
+                <Btn sm kind="soft" onClick={() => open(x)}>
+                  👁 View / Download
+                </Btn>
+              </div>
+            ))}
+          </div>
+        </>
       )}
-    >
-      <Table
-        head={T(
-          ["Type", "Month/Description", "Amount", "Date", "Sent by", "View"],
-          ["Type", "Month/Detail", "Amount", "Date", "Sent By", "View"],
-        )}
-        rows={receipts.map((x) => [
-          x.kind,
-          x.month,
-          `৳${bn(Number(x.amount).toLocaleString("en"))}`,
-          x.date,
-          x.sentBy || "—",
-          <Btn
-            key="v"
-            sm
-            kind="soft"
-            onClick={() =>
-              printReceipt(
-                {
-                  ...x,
-                  date: fmtDateEn(x.rawDate),
-                  method: methodEn(x.method),
-                  noSend: true,
-                },
-                user,
-                x.kind,
-              )
-            }
-          >
-            {T("👁 দেখুন / ডাউনলোড", "👁 View / Download")}
-          </Btn>,
-        ])}
-        empty={T("এখনো কোনো রিসিট পাঠানো হয়নি", "No receipts sent yet")}
-      />
     </Section>
   );
 }
