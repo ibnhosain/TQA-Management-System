@@ -8,6 +8,8 @@ from django.db import models
 
 
 # ─────────────────────────── ব্যবহারকারী (৪ রোল) ───────────────────────────
+CURRENCIES = [("USD", "$ ডলার"), ("BDT", "৳ টাকা")]
+
 class User(AbstractUser):
     class Role(models.TextChoices):
         DIRECTOR = "director", "পরিচালক"
@@ -50,12 +52,12 @@ class User(AbstractUser):
                                 blank=True, limit_choices_to={"role": "teacher"},
                                 related_name="my_students",
                                 verbose_name="কার কাছে পড়ে")
+    # মুদ্রা প্রত্যেকের আলাদা — পরিচালক যার জন্য যেটা বাছেন (২০২৬-১২-০৩)।
+    # নতুনদের ডিফল্ট ডলার; আগের সবার যা ছিল তা-ই থাকে (migration 0105)।
     monthly_fee = models.PositiveIntegerField(default=0)      # স্টুডেন্ট হলে
-    fee_currency = models.CharField(
-        max_length=3, default="BDT",
-        choices=[("BDT", "৳ টাকা"), ("USD", "$ ডলার")],
-    )
+    fee_currency = models.CharField(max_length=3, default="USD", choices=CURRENCIES)
     monthly_salary = models.PositiveIntegerField(default=0)   # টিচার হলে
+    salary_currency = models.CharField(max_length=3, default="USD", choices=CURRENCIES)
     # স্টুডেন্ট সপ্তাহে কোন কোন বার পড়বে — [0..6] JS getDay() ক্রম (০=রবিবার); ফি ও রুটিনে ব্যবহৃত
     class_days = models.JSONField(default=list, blank=True)
     # পরিচালকের জন্য পাসওয়ার্ডের দেখা-যায় কপি (কেবল director সিরিয়ালাইজারে ফেরত যায়)
@@ -569,6 +571,8 @@ class DueMonth(models.Model):
 class TeacherPayment(models.Model):
     teacher = models.ForeignKey(User, on_delete=models.CASCADE, related_name="salary_payments")
     amount = models.PositiveIntegerField()
+    # দেওয়ার সময় উস্তাদের বেতনের মুদ্রা — পরে মুদ্রা বদলালেও পুরনো পেমেন্ট ঠিক থাকে
+    currency = models.CharField(max_length=3, default="USD", choices=CURRENCIES)
     month_label = models.CharField(max_length=40)
     method = models.CharField(max_length=30, default="ব্যাংক")
     paid_at = models.DateField(auto_now_add=True)
@@ -580,6 +584,7 @@ class SentReceipt(models.Model):
     kind = models.CharField(max_length=60)
     month_label = models.CharField(max_length=60)
     amount = models.PositiveIntegerField()
+    currency = models.CharField(max_length=3, default="USD", choices=CURRENCIES)
     method = models.CharField(max_length=60)
     sent_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="+")
     sent_at = models.DateField(auto_now_add=True)

@@ -27,7 +27,7 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ["id", "username", "role", "name", "name_bn", "sub", "sub_title",
                   "phone", "country", "timezone", "timezone_override",
                   "guardian", "guardian_phone", "email", "monthly_fee", "fee_currency",
-                  "monthly_salary", "class_days", "can_fix_cross", "due_months",
+                  "monthly_salary", "salary_currency", "class_days", "can_fix_cross", "due_months",
                   "student_id", "teacher", "teacher_name",
                   # ট্রায়াল অতিথির নিজের পোর্টালে মেয়াদ ও কোর্স দেখাতে লাগে।
                   # অন্য সব ভূমিকায় ঘর দুটি খালি (null) যায়, তাই কারও কিছু বদলায় না।
@@ -319,7 +319,7 @@ class TrialSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "username", "name", "name_bn", "guardian", "country",
-                  "phone", "email", "trial_until", "trial_course", "course_name",
+                  "phone", "email", "fee_currency", "trial_until", "trial_course", "course_name",
                   "teacher", "teacher_name", "trial_admission", "plain_password",
                   "days_left", "expired", "date_joined"]
         read_only_fields = ["username", "plain_password", "date_joined"]

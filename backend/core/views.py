@@ -29,7 +29,8 @@ from .permissions import (IsDirector, IsAdminLevel, IsTeacherOrAdminLevel,
 
 # নতুন স্টুডেন্টের মাসিক ফি ডিফল্ট — পরিচালক পরে প্রতিটি স্টুডেন্টের জন্য
 # আলাদা করে বদলাতে পারেন (ফ্রন্টএন্ডের DEFAULT_FEE-এর সাথে মিল রাখা)
-DEFAULT_STUDENT_FEE = 3500
+DEFAULT_STUDENT_FEE = 3500      # ৳
+DEFAULT_STUDENT_FEE_USD = 35    # $
 
 # ⚠️ ছুটির ধরন ডাটাবেসে বাংলায় সংরক্ষিত (ফ্রন্টএন্ডের LEAVE_TYPE_EN-এর key) —
 # মান বদলালে পুরনো আবেদন আর মিলত না; তাই কেবল দেখানোর সময় ইংরেজি
@@ -1813,7 +1814,10 @@ class TeacherPaymentViewSet(viewsets.ModelViewSet):
         # আংশিক পেমেন্টও রেকর্ড করা যায় — সেই মাসের সব পেমেন্ট মিলিয়ে পূর্ণ
         # মাসিক বেতনের সমান/বেশি না হওয়া পর্যন্ত বকেয়া বাদ যাবে না, যাতে
         # "কত পেয়েছেন, কত বাকি" সঠিকভাবে দেখানো যায়
-        pay = serializer.save()
+        # মুদ্রা না পাঠালে উস্তাদের নিজের বেতনের মুদ্রা
+        teacher = serializer.validated_data["teacher"]
+        pay = serializer.save(currency=serializer.validated_data.get("currency")
+                              if "currency" in self.request.data else teacher.salary_currency)
         total_paid = TeacherPayment.objects.filter(
             teacher=pay.teacher, month_label=pay.month_label,
         ).aggregate(total=Sum("amount"))["total"] or 0
@@ -1848,7 +1852,12 @@ class SentReceiptViewSet(viewsets.ModelViewSet):
         return [IsAdminLevel()] if self.action == "create" else [IsAuthenticated()]
 
     def perform_create(self, serializer):
-        r = serializer.save(sent_by=self.request.user)
+        extra = {}
+        if "currency" not in self.request.data:
+            # মুদ্রা না পাঠালে প্রাপকের নিজের — উস্তাদের বেতনের, শিক্ষার্থীর ফি-র
+            to = serializer.validated_data["to_user"]
+            extra["currency"] = to.salary_currency if to.role == "teacher" else to.fee_currency
+        r = serializer.save(sent_by=self.request.user, **extra)
         notify(f"🧾 A \"{r.kind}\" has been sent to your portal — see the Vouchers/Receipts menu.",
                [r.to_user])
 
@@ -1858,7 +1867,12 @@ class _PublicFormThrottle(AnonRateThrottle):
     rate = "5/min"  # একই ভিজিটর মিনিটে সর্বোচ্চ ৫টি ফরম — spam ঠেকাতে
 
 
-def _convert_trial_to_student(u, course=None, fee=None):
+def default_fee(currency):
+    """নতুন শিক্ষার্থীর ডিফল্ট মাসিক ফি — মুদ্রা অনুযায়ী (৳3500 / $35)"""
+    return DEFAULT_STUDENT_FEE_USD if currency == "USD" else DEFAULT_STUDENT_FEE
+
+
+def _convert_trial_to_student(u, course=None, fee=None, currency=None):
     """ট্রায়াল অতিথিকে নিয়মিত শিক্ষার্থী বানানো — একটাই জায়গা, দুই পথেই ডাকা।
 
     দুই পথ: পরিচালকের "🎓 ভর্তি করুন" (ট্রায়াল পর্দা), আর ভর্তি আবেদন
@@ -1872,13 +1886,21 @@ def _convert_trial_to_student(u, course=None, fee=None):
     করেছিলেন সেই ইতিহাসটা থেকে যায়।
     """
     course = course or u.trial_course
+    # মুদ্রা: পাঠানো হলে সেটা, নইলে অতিথির নিজের (ট্রায়ালে যা বাছা ছিল)
+    if currency in ("USD", "BDT"):
+        u.fee_currency = currency
+    # ফি: পাঠানো হলে সেটা, নইলে পরিবারকে দেওয়া প্রস্তাবের ফি, নইলে ডিফল্ট।
+    # ⚠️ আগে সবসময় ৳3500 বসত — প্রস্তাবে অন্য অঙ্ক থাকলেও।
+    if fee is None:
+        offer = TrialReport.objects.filter(student=u, offer_fee__gt=0).order_by("-id").first()
+        fee = offer.offer_fee if offer else None
     try:
-        fee = int(fee) if fee is not None else DEFAULT_STUDENT_FEE
+        fee = int(fee) if fee is not None else default_fee(u.fee_currency)
     except (TypeError, ValueError):
-        fee = DEFAULT_STUDENT_FEE
+        fee = default_fee(u.fee_currency)
     u.role = "student"
     u.monthly_fee = max(0, fee)
-    u.save(update_fields=["role", "monthly_fee"])
+    u.save(update_fields=["role", "monthly_fee", "fee_currency"])
     if course:
         course.students.add(u)
     from .student_id import assign_student_id
@@ -2646,7 +2668,8 @@ class TrialViewSet(viewsets.ModelViewSet):
             or u.trial_course
         if not course:
             return Response({"error": "Please choose which course they will be admitted to"}, status=400)
-        _convert_trial_to_student(u, course, request.data.get("fee"))
+        _convert_trial_to_student(u, course, request.data.get("fee"),
+                                  request.data.get("currency"))
         # তাঁর ট্রায়াল থেকে আসা আবেদনটিও (থাকলে) গৃহীত হিসেবে বন্ধ করে দিই,
         # নইলে "ভর্তি আবেদন" পর্দায় ঝুলে থেকে দ্বিতীয়বার গ্রহণের সুযোগ দিত
         Admission.objects.filter(created_student=u, status="pending").update(
@@ -2797,7 +2820,8 @@ class AdmissionViewSet(viewsets.ModelViewSet):
         if guest and guest.role == "trial":
             course = Course.objects.filter(name=a.course_name).first() \
                 or guest.trial_course
-            _convert_trial_to_student(guest, course, request.data.get("fee"))
+            _convert_trial_to_student(guest, course, request.data.get("fee"),
+                                      request.data.get("currency"))
             a.status = "accepted"
             a.save(update_fields=["status"])
             return Response({"username": guest.username, "password": None,
@@ -2805,13 +2829,17 @@ class AdmissionViewSet(viewsets.ModelViewSet):
 
         from .utils import make_password_str
         pwd = make_password_str(8)
+        # নতুন শিক্ষার্থীর মুদ্রা — পাঠানো হলে সেটা, নইলে ডলার; ফি সেই মুদ্রার ডিফল্ট
+        currency = request.data.get("currency")
+        currency = currency if currency in ("USD", "BDT") else "USD"
         username = request.data.get("username") or f"student{User.objects.filter(role='student').count() + 1}"
         student = User.objects.create_user(
             username=username, password=pwd, role="student",
             name_bn=f"{a.name} ({a.country})" if a.country else a.name,
             guardian=a.guardian, country=a.country, phone=a.contact,
             plain_password=pwd,  # পরিচালকের দেখার জন্য দেখা-যায় কপি
-            monthly_fee=request.data.get("fee", DEFAULT_STUDENT_FEE))
+            fee_currency=currency,
+            monthly_fee=request.data.get("fee") or default_fee(currency))
         # ভর্তি গ্রহণ করে তৈরি হওয়া স্টুডেন্টের জন্যও অটো স্টুডেন্ট আইডি
         from .student_id import assign_student_id
         if assign_student_id(student, User):

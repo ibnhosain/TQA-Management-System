@@ -147,7 +147,7 @@ body{font-family:'Hind Siliguri',sans-serif;margin:0;padding:28px;background:#f4
 <div class="r"><span>Payment Date</span><b>${p.date || ""}</b></div>
 <div class="r"><span>Method</span><b>${p.method || "—"}</b></div>
 <div class="r"><span>Status</span><b>${p.status === "pending" ? "Awaiting Verification" : "Paid ✔"}</b></div>
-<div class="amt"><div class="t">Amount</div><div class="n">${p.currency || "৳"} ${Number(p.amount || 0).toLocaleString("en")}</div></div>
+<div class="amt"><div class="t">Amount</div><div class="n">${curSym(p.currency)}${Number(p.amount || 0).toLocaleString("en")}</div></div>
 <div class="sg"><div>Recipient's Signature</div><div>Director / Accountant</div></div>
 </div>
 <div class="f">This is a computer-generated receipt — JazakAllahu Khairan</div>
@@ -605,7 +605,7 @@ function ReceiptModal({ r, onClose, db, setDb, sender }) {
             >
               <div style={{ fontSize: 12, color: C.muted }}>Amount</div>
               <div style={{ fontSize: 26, fontWeight: 800, color: C.emerald }}>
-                {p.currency || "৳"} {Number(p.amount || 0).toLocaleString("en")}
+                {curSym(p.currency)}{Number(p.amount || 0).toLocaleString("en")}
               </div>
             </div>
             <div
@@ -1748,6 +1748,8 @@ const adaptPerson = (u) => ({
   // WhatsApp বার্তায় প্রাপকের নিজের দেশের সময় দেখাতে (classWhenFor)
   timezone: u.timezone || "",
   timezone_override: u.timezone_override || "",
+  fee_currency: u.fee_currency || "",
+  salary_currency: u.salary_currency || "",
 });
 /* API Routine → ফ্রন্টএন্ড shape */
 const adaptRoutine = (r) => ({
@@ -9219,7 +9221,7 @@ function AccountsView({ db }) {
       setTeachers(
         usersData
           .filter((u) => u.role === "teacher")
-          .map((u) => ({ id: u.id, name: u.name || u.name_bn, salary: u.monthly_salary || u.salary || 0 })),
+          .map((u) => ({ id: u.id, name: u.name || u.name_bn, salary: u.monthly_salary || u.salary || 0, currency: u.salary_currency || "BDT" })),
       );
       setStudents(
         usersData
@@ -9268,7 +9270,17 @@ function AccountsView({ db }) {
   const sumCur = (rows, cur) => rows.filter((p) => (p.currency || "BDT") === cur).reduce((s, p) => s + (+p.amount || 0), 0);
   const incomeBDT = sumCur(verified, "BDT");
   const incomeUSD = sumCur(verified, "USD");
-  const expense = paidOut.reduce((s, p) => s + (+p.amount || 0), 0);
+  const expenseBDT = sumCur(paidOut, "BDT");
+  const expenseUSD = sumCur(paidOut, "USD");
+  // মুদ্রা আলাদা — ডলার আর টাকা কখনো এক যোগফলে নয়
+  const balances = [
+    ["USD", incomeUSD - expenseUSD, incomeUSD || expenseUSD],
+    ["BDT", incomeBDT - expenseBDT, incomeBDT || expenseBDT],
+  ].filter(([, , used]) => used);
+  const balanceText = balances.length
+    ? balances.map(([c, v]) => (v < 0 ? "−" : "") + money(Math.abs(v), c)).join(" · ")
+    : money(0, "USD");
+  const balanceNeg = balances.some(([, v]) => v < 0);
   const dueStudents = students.filter((s) => (duesMap[String(s.id)] || []).length > 0);
   const duePairs = dueStudents.map((s) => [(duesMap[String(s.id)] || []).length * (s.fee || 0), s.currency]);
 
@@ -9323,15 +9335,15 @@ function AccountsView({ db }) {
         <Stat
           icon="📥"
           label="Income (fees)"
-          value={money(incomeBDT, "BDT")}
-          note={`${incomeUSD ? `+ ${money(incomeUSD, "USD")} · ` : ""}${verified.length} verified ${verified.length === 1 ? "payment" : "payments"}`}
+          value={moneyMix(verified.map((p) => [p.amount, p.currency]))}
+          note={`${verified.length} verified ${verified.length === 1 ? "payment" : "payments"}`}
           accent={C.emerald}
           onClick={() => setTab("income")}
         />
         <Stat
           icon="📤"
           label="Expense (salaries)"
-          value={money(expense, "BDT")}
+          value={moneyMix(paidOut.map((p) => [p.amount, p.currency]))}
           note={`${paidOut.length} ${paidOut.length === 1 ? "payment" : "payments"} to teachers`}
           accent={C.red}
           onClick={() => setTab("salaries")}
@@ -9339,14 +9351,14 @@ function AccountsView({ db }) {
         <Stat
           icon="🏦"
           label="Balance"
-          value={(incomeBDT - expense < 0 ? "−" : "") + money(Math.abs(incomeBDT - expense), "BDT")}
-          note={incomeUSD ? `Taka only — plus ${money(incomeUSD, "USD")} in dollars` : "Income minus salaries"}
-          accent={incomeBDT - expense < 0 ? C.red : C.gold}
+          value={balanceText}
+          note={balances.length > 1 ? "Income minus salaries — dollars and taka kept apart" : "Income minus salaries"}
+          accent={balanceNeg ? C.red : C.gold}
         />
         <Stat
           icon="⏰"
           label="Fees still due"
-          value={dueStudents.length ? moneyMix(duePairs) : money(0, "BDT")}
+          value={dueStudents.length ? moneyMix(duePairs) : money(0, "USD")}
           note={dueStudents.length ? `${dueStudents.length} ${dueStudents.length === 1 ? "student" : "students"} · all months` : "No one owes fees"}
           accent={dueStudents.length ? C.red : C.emerald}
           onClick={() => setTab("sdues")}
@@ -9415,10 +9427,10 @@ function AccountsView({ db }) {
                       </div>
                       {remaining > 0 && (
                         <Tag color={C.gold} bg={C.amberBg}>
-                          Part — {money(remaining, "BDT")} left
+                          Part — {money(remaining, tRec?.currency || p.currency)} left
                         </Tag>
                       )}
-                      {amt(p.amount, "BDT", C.red)}
+                      {amt(p.amount, p.currency, C.red)}
                     </div>
                   );
                 })
@@ -9466,7 +9478,7 @@ function AccountsView({ db }) {
                     <Initials name={t.name} size={34} tone={C.emerald} />
                     <div style={{ flex: 1, minWidth: 160 }}>
                       <div style={{ fontWeight: 600, fontSize: 14, color: C.text }}>{t.name}</div>
-                      <div style={sub}>{money(t.salary, "BDT")} a month</div>
+                      <div style={sub}>{money(t.salary, t.currency)} a month</div>
                     </div>
                     {/* ⚠️ আগে বকেয়ার রেকর্ড না থাকলেই "পরিশোধিত ✔" দেখাত। কিন্তু
                         বকেয়া তৈরি হয় মাসিক কাজ চললে — নতুন উস্তাদের ক্ষেত্রে কোনো
@@ -9475,7 +9487,7 @@ function AccountsView({ db }) {
                     {dues.length ? (
                       <Tag color={C.red} bg={C.redBg}>
                         Due: {month}
-                        {paid > 0 ? ` — ${money(remaining, "BDT")} left` : ""}
+                        {paid > 0 ? ` — ${money(remaining, t.currency)} left` : ""}
                         {dues.length > 1 ? ` +${dues.length - 1} more` : ""}
                       </Tag>
                     ) : everPaid(t.id) ? (
@@ -11198,11 +11210,15 @@ function TeacherReportView({ db, setDb, courses, user }) {
         ...user,
         due_months: me?.due_months ?? user.due_months,
         monthly_salary: me?.monthly_salary ?? user.monthly_salary ?? user.salary,
+        salary_currency: me?.salary_currency ?? user.salary_currency,
         phone: me?.phone ?? user.phone,
       }
     : allTeachers.find((x) => String(x.id) === String(tid)) || {};
   const salaryOf = (x) => +(x?.monthly_salary || x?.salary || 0);
+  // প্রত্যেক উস্তাদের বেতনের নিজের মুদ্রা
+  const salCur = (x) => x?.salary_currency || "BDT";
   const salary = salaryOf(t);
+  const cur = salCur(t);
   const tCourses = courses.filter((c) => String(c.teacherId || c.teacher) === String(tid));
   const att = attendance
     .filter((a) => String(a.user) === String(tid))
@@ -11267,7 +11283,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
         date: fmtDate(p.paid_at || todayISO()),
         method: salaryMethodLabel(p.method),
         status: "verified",
-        currency: "৳",
+        currency: p.currency || salCur(person),
         // পোর্টালে আগেই পাঠানো হয়েছে — এখান থেকে শুধু দেখা/ডাউনলোড/WhatsApp
         noSend: true,
       },
@@ -11282,6 +11298,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
   const pmPaid = pmTeacher && pmMonthLabel ? paidSoFar(pmTeacher.id, pmMonthLabel) : 0;
   const pmRemaining = Math.max(0, pmSalary - pmPaid);
   const pmAmount = pm?.amount ? +pm.amount : pmRemaining;
+  const pmCur = salCur(pmTeacher);
   const openPay = (x, monthLabel) =>
     setPm({
       teacherId: x?.id ? String(x.id) : "",
@@ -11303,6 +11320,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
       saved = await api.payTeacherSalary({
         teacher: pmTeacher.id,
         amount: pmAmount,
+        currency: pmCur,
         month_label: pmMonthLabel,
         method: pm.method,
       });
@@ -11319,6 +11337,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
         kind: "Salary Payment Voucher",
         month_label: pmMonthLabel,
         amount: pmAmount,
+        currency: pmCur,
         method: pm.method,
       });
       notice("✔ Salary saved and the voucher sent to the teacher's portal.");
@@ -11333,13 +11352,13 @@ function TeacherReportView({ db, setDb, courses, user }) {
     setPm(null);
     setSel(pmTeacher.id);
     voucherFor(
-      { id: saved?.id, month_label: pmMonthLabel, amount: pmAmount, paid_at: saved?.paid_at, method: pm.method },
+      { id: saved?.id, month_label: pmMonthLabel, amount: pmAmount, currency: pmCur, paid_at: saved?.paid_at, method: pm.method },
       pmTeacher,
     );
   };
   const delSalary = (p) =>
     askConfirm(
-      `Delete this salary record — ${money(p.amount)} for "${p.month_label || p.month}"?\n\n` +
+      `Delete this salary record — ${money(p.amount, p.currency)} for "${p.month_label || p.month}"?\n\n` +
         "Use this only for a wrong or duplicate entry. If the month is no longer fully paid, it goes back to the dues list.",
       async () => {
         try {
@@ -11461,7 +11480,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
               <Stat
                 icon="💰"
                 label="Salary due"
-                value={dueTeachers.length ? money(dueTeachers.reduce((s, x) => s + dueOf(x), 0)) : "None"}
+                value={dueTeachers.length ? moneyMix(dueTeachers.map((x) => [dueOf(x), salCur(x)])) : "None"}
                 note={
                   dueTeachers.length
                     ? `${dueTeachers.length} ${dueTeachers.length === 1 ? "teacher" : "teachers"}`
@@ -11480,13 +11499,13 @@ function TeacherReportView({ db, setDb, courses, user }) {
               <Stat
                 icon="✅"
                 label="Paid this month"
-                value={money(paidThisMonth.reduce((s, p) => s + (+p.amount || 0), 0))}
+                value={moneyMix(paidThisMonth.map((p) => [p.amount, p.currency]))}
                 note={paidThisMonth.length ? `${paidThisMonth.length} ${paidThisMonth.length === 1 ? "payment" : "payments"}` : "None yet"}
               />
               <Stat
                 icon="👥"
                 label="Monthly payroll"
-                value={money(allTeachers.reduce((s, x) => s + salaryOf(x), 0))}
+                value={moneyMix(allTeachers.map((x) => [salaryOf(x), salCur(x)]))}
                 note={`${allTeachers.length} ${allTeachers.length === 1 ? "teacher" : "teachers"}`}
                 accent={C.gold}
               />
@@ -11583,7 +11602,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
               <Stat
                 icon="💰"
                 label={dues.length ? "Salary due" : "Monthly salary"}
-                value={dues.length ? money(dueOf(t)) : money(salary)}
+                value={dues.length ? money(dueOf(t), cur) : money(salary, cur)}
                 note={dues.length ? `${dues.length} ${dues.length === 1 ? "month" : "months"}` : "Paid up"}
                 accent={dues.length ? C.red : C.emerald}
                 onClick={() => setTab("salary")}
@@ -11619,7 +11638,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
                   <div style={{ flex: 1, minWidth: 180 }}>
                     <b style={{ fontSize: 15, color: C.emeraldD }}>{isT ? "Your salary is paid up" : "Salary paid up"}</b>
                     <div style={{ fontSize: 12.5, color: C.muted }}>
-                      Monthly salary {money(salary)} — no month is waiting, Alhamdulillah.
+                      Monthly salary {money(salary, cur)} — no month is waiting, Alhamdulillah.
                     </div>
                   </div>
                 </div>
@@ -11633,7 +11652,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
                         <div style={{ flex: 1, minWidth: 180 }}>
                           <b style={{ fontSize: 15 }}>{m}</b>
                           <div style={{ fontSize: 12.5, color: C.muted }}>
-                            {paid > 0 ? `Paid ${money(paid)} of ${money(salary)}` : `Not paid yet · salary ${money(salary)}`}
+                            {paid > 0 ? `Paid ${money(paid, cur)} of ${money(salary, cur)}` : `Not paid yet · salary ${money(salary, cur)}`}
                           </div>
                           {paid > 0 && salary > 0 && (
                             <div style={{ height: 6, background: C.cream, borderRadius: 99, marginTop: 6, maxWidth: 260, overflow: "hidden" }}>
@@ -11642,7 +11661,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
                           )}
                         </div>
                         <div style={{ textAlign: "right", minWidth: 90 }}>
-                          <b style={{ fontSize: 17, color: C.red, fontVariantNumeric: "tabular-nums" }}>{money(left)}</b>
+                          <b style={{ fontSize: 17, color: C.red, fontVariantNumeric: "tabular-nums" }}>{money(left, cur)}</b>
                           <div style={{ fontSize: 12, color: C.muted }}>{paid > 0 ? "left to pay" : "due"}</div>
                         </div>
                         {canPay && (
@@ -11676,11 +11695,11 @@ function TeacherReportView({ db, setDb, courses, user }) {
                           </div>
                         </div>
                         <div style={{ textAlign: "right", minWidth: 110 }}>
-                          <b style={{ fontSize: 16, fontVariantNumeric: "tabular-nums" }}>{money(p.amount)}</b>
+                          <b style={{ fontSize: 16, fontVariantNumeric: "tabular-nums" }}>{money(p.amount, p.currency)}</b>
                           <div style={{ marginTop: 2 }}>
                             {left > 0 ? (
                               <Tag color="#a16207" bg={C.amberBg}>
-                                Part — {money(left)} left
+                                Part — {money(left, cur)} left
                               </Tag>
                             ) : (
                               <Tag color={C.green} bg={C.greenBg}>
@@ -11840,7 +11859,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
                         ...(on ? { background: C.emerald, color: "#fff", borderColor: C.emerald } : {}),
                       }}
                     >
-                      {m} · {money(leftFor(pmTeacher, m))}
+                      {m} · {money(leftFor(pmTeacher, m), pmCur)}
                     </button>
                   );
                 })}
@@ -11852,7 +11871,7 @@ function TeacherReportView({ db, setDb, courses, user }) {
             <input type="month" style={S.input} value={pm.month} onChange={(e) => setPm({ ...pm, month: e.target.value })} />
           </div>
           <div style={{ marginTop: 12 }}>
-            <label style={S.label}>Amount (৳)</label>
+            <label style={S.label}>Amount ({curSym(pmCur)})</label>
             <input
               type="number"
               min="1"
@@ -11867,8 +11886,8 @@ function TeacherReportView({ db, setDb, courses, user }) {
                 {pmRemaining === 0
                   ? "This month is already fully paid — enter an amount only if you are paying extra."
                   : pmPaid > 0
-                    ? `${money(pmPaid)} already paid for this month — leave blank to pay the remaining ${money(pmRemaining)}.`
-                    : `Leave blank to pay the full salary (${money(pmSalary)}).`}
+                    ? `${money(pmPaid, pmCur)} already paid for this month — leave blank to pay the remaining ${money(pmRemaining, pmCur)}.`
+                    : `Leave blank to pay the full salary (${money(pmSalary, pmCur)}).`}
               </div>
             )}
           </div>
@@ -11895,11 +11914,11 @@ function TeacherReportView({ db, setDb, courses, user }) {
                 <span style={{ fontSize: 13, color: C.text }}>
                   <b>{pmTeacher.name}</b> · {pmMonthLabel}
                 </span>
-                <b style={{ fontSize: 18, color: C.emeraldD }}>{money(pmAmount)}</b>
+                <b style={{ fontSize: 18, color: C.emeraldD }}>{money(pmAmount, pmCur)}</b>
               </div>
               {pmAmount < pmRemaining && (
                 <div style={{ fontSize: 12, color: "#a16207", marginTop: 4 }}>
-                  Part payment — {money(pmRemaining - pmAmount)} stays due for this month.
+                  Part payment — {money(pmRemaining - pmAmount, pmCur)} stays due for this month.
                 </div>
               )}
             </div>
@@ -11996,7 +12015,9 @@ function AdmissionsView({ db, setDb, user, refresh }) {
     if (acceptingId) return; // ডাবল-ক্লিকে দুইবার রিকোয়েস্ট গিয়ে ডুপ্লিকেট স্টুডেন্ট তৈরি ঠেকাতে
     setAcceptingId(a.id);
     try {
-      const res = await api.acceptAdmission(a.id, { fee: DEFAULT_FEE });
+      // ফি পাঠানো হয় না — সার্ভার বসায়: ট্রায়াল থেকে এলে প্রস্তাবের ফি ও মুদ্রা,
+      // নইলে ডলারে ডিফল্ট ($35)। পরে All Students-এ বদলানো যায়।
+      const res = await api.acceptAdmission(a.id, {});
       await loadData();
       if (res.username)
         notice(
@@ -12629,9 +12650,10 @@ function ManageView({ db, setDb, user, refresh }) {
     name: "",
     user: "",
     pass: genPass(),
-    fee: DEFAULT_FEE,
-    feeCurrency: "BDT",
-    salary: 10000,
+    fee: DEFAULT_FEE_USD,
+    feeCurrency: "USD",
+    salaryCurrency: "USD",
+    salary: "",
     sub: "",
     courseId: COURSES[0]?.id || "",
   });
@@ -12662,6 +12684,7 @@ function ManageView({ db, setDb, user, refresh }) {
           fee: u.monthly_fee,
           fee_currency: u.fee_currency || "BDT",
           salary: u.monthly_salary,
+          salary_currency: u.salary_currency || "BDT",
           guardian: u.guardian,
           country: u.country,
           phone: u.phone,
@@ -12736,9 +12759,10 @@ function ManageView({ db, setDb, user, refresh }) {
       name: u.name || "",
       user: u.user || "",
       pass: u.pass && u.pass !== "••••" ? u.pass : "", // খালি = অপরিবর্তিত
-      fee: u.fee || DEFAULT_FEE,
+      fee: u.fee || defaultFeeFor(u.fee_currency),
       feeCurrency: u.fee_currency || "BDT",
-      salary: u.salary || 10000,
+      salary: u.salary || "",
+      salaryCurrency: u.salary_currency || "BDT",
       sub: u.sub || "",
       courseId: COURSES[0]?.id || "",
     });
@@ -12751,10 +12775,11 @@ function ManageView({ db, setDb, user, refresh }) {
       role: "student",
       name: "",
       user: "",
-      feeCurrency: "BDT",
+      feeCurrency: "USD",
+    salaryCurrency: "USD",
       pass: genPass(),
-      fee: DEFAULT_FEE,
-      salary: 10000,
+      fee: DEFAULT_FEE_USD,
+      salary: "",
       sub: "",
       courseId: COURSES[0]?.id || "",
     });
@@ -12775,8 +12800,8 @@ function ManageView({ db, setDb, user, refresh }) {
             : f.role === "teacher"
               ? "Ustadh / Ustadha"
               : "Academic Admin"),
-        ...(f.role === "student" ? { monthly_fee: +f.fee, fee_currency: f.feeCurrency || "BDT" } : {}),
-        ...(f.role === "teacher" ? { monthly_salary: +f.salary } : {}),
+        ...(f.role === "student" ? { monthly_fee: +f.fee, fee_currency: f.feeCurrency || "USD" } : {}),
+        ...(f.role === "teacher" ? { monthly_salary: +f.salary || 0, salary_currency: f.salaryCurrency || "USD" } : {}),
         // পাসওয়ার্ড খালি রাখলে অপরিবর্তিত; নতুন দিলে বদলে যায়
         ...(f.pass && f.pass !== "••••" ? { password: f.pass } : {}),
       };
@@ -12992,7 +13017,7 @@ function ManageView({ db, setDb, user, refresh }) {
               <Stat
                 icon="💰"
                 label="Fee paid"
-                value={`৳${bn(paid.reduce((s, p) => s + (+p.amount || 0), 0).toLocaleString("en"))}`}
+                value={moneyMix(paid.map((p) => [p.amount, p.currency]))}
                 accent={C.gold}
               />
             )}
@@ -13066,7 +13091,7 @@ function ManageView({ db, setDb, user, refresh }) {
               head={["Month", "Amount", "Date"]}
               rows={tPaid.map((p) => [
                 p.month_label,
-                `৳${bn((+p.amount || 0).toLocaleString("en"))}`,
+                money(p.amount, p.currency),
                 fmtDate(p.paid_at),
               ])}
               empty="No payments yet"
@@ -13085,7 +13110,7 @@ function ManageView({ db, setDb, user, refresh }) {
               head={["Month", "Amount", "Method", "Status"]}
               rows={paid.map((p) => [
                 p.month_label,
-                `৳${bn((+p.amount || 0).toLocaleString("en"))}`,
+                money(p.amount, p.currency),
                 p.method,
                 p.status === "pending" ? "Pending verification" : "Verified ✔",
               ])}
@@ -13126,9 +13151,10 @@ function ManageView({ db, setDb, user, refresh }) {
               name: "",
               user: "",
               pass: genPass(),
-              fee: DEFAULT_FEE,
-              feeCurrency: "BDT",
-              salary: 10000,
+              fee: DEFAULT_FEE_USD,
+              feeCurrency: "USD",
+    salaryCurrency: "USD",
+              salary: "",
               sub: "",
               courseId: COURSES[0]?.id || "",
             });
@@ -13354,14 +13380,14 @@ function ManageView({ db, setDb, user, refresh }) {
               <label style={S.label}>Monthly fee — currency and amount</label>
               <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
                 {[
-                  { val: "BDT", label: "৳ Taka" },
                   { val: "USD", label: "$ Dollar" },
+                  { val: "BDT", label: "৳ Taka" },
                 ].map((c) => (
                   <button
                     key={c.val}
                     type="button"
                     onClick={() => {
-                      const defaultFee = c.val === "USD" ? 35 : DEFAULT_FEE;
+                      const defaultFee = defaultFeeFor(c.val);
                       setF({ ...f, feeCurrency: c.val, fee: f.feeCurrency === c.val ? f.fee : defaultFee });
                     }}
                     style={{
@@ -13433,13 +13459,17 @@ function ManageView({ db, setDb, user, refresh }) {
           )}
           {f.role === "teacher" && (
             <div style={{ marginTop: 10 }}>
-              <label style={S.label}>Monthly salary (৳)</label>
-              <input
-                type="number"
-                style={S.input}
-                value={f.salary}
-                onChange={(e) => setF({ ...f, salary: e.target.value })}
-              />
+              <label style={S.label}>Monthly salary — currency and amount</label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <CurrencySeg value={f.salaryCurrency} onChange={(k) => setF({ ...f, salaryCurrency: k })} />
+                <input
+                  type="number"
+                  style={{ ...S.input, flex: 1, minWidth: 0 }}
+                  value={f.salary}
+                  placeholder="0"
+                  onChange={(e) => setF({ ...f, salary: e.target.value })}
+                />
+              </div>
             </div>
           )}
           <Btn
@@ -13651,7 +13681,9 @@ function LiveClassPopup({ k, course, user, onJoin, onLater }) {
 
 /* ═══════════════ স্টুডেন্ট পেমেন্ট পেজ — হিস্টরি, রিসিট (চোখ), এখনই পেমেন্ট ═══════════════ */
 /* ═══════════════ পেমেন্টের ছোট সহায়ক — শিক্ষার্থীর Payments ও পরিচালকের Student Payments ═══════════════ */
-const curSym = (c) => ((c || "BDT") === "USD" ? "$" : "৳");
+/* মুদ্রা প্রত্যেকের আলাদা — পরিচালক যার জন্য যেটা বাছেন (৳ টাকা বা $ ডলার)।
+   নতুনদের ডিফল্ট ডলার; কোড ("USD") বা চিহ্ন ("$") — দুটোই চলে। (২০২৬-১২-০৩) */
+const curSym = (c) => (c === "USD" || c === "$" ? "$" : "৳");
 const money = (amt, c) => `${curSym(c)}${(+amt || 0).toLocaleString("en")}`;
 // কয়েকটি মুদ্রা মিলিয়ে — "৳12,000 + $80"
 const moneyMix = (pairs) => {
@@ -13661,8 +13693,25 @@ const moneyMix = (pairs) => {
     t[k] = (t[k] || 0) + (+a || 0);
   });
   const s = Object.entries(t).filter(([, v]) => v).map(([k, v]) => money(v, k));
-  return s.length ? s.join(" + ") : money(0, pairs[0]?.[1]);
+  return s.length ? s.join(" + ") : money(0, pairs[0]?.[1] || "USD");
 };
+const DEFAULT_FEE_USD = 35;
+const defaultFeeFor = (c) => (c === "BDT" ? DEFAULT_FEE : DEFAULT_FEE_USD);
+const CURRENCY_OPTS = [
+  ["USD", "$ Dollar"],
+  ["BDT", "৳ Taka"],
+];
+function CurrencySeg({ value, onChange }) {
+  return (
+    <div className="tqa-seg" role="tablist" aria-label="Currency" style={{ display: "flex", flexShrink: 0 }}>
+      {CURRENCY_OPTS.map(([k, l]) => (
+        <button key={k} type="button" className={(value || "USD") === k ? "on" : ""} onClick={() => onChange(k)}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
 // "July 2026" → "2026-07" (monthLabelBn-এর উল্টো) — বকেয়া মাসে এক চাপে পেমেন্ট বসাতে
 const monthKeyOf = (label) => {
   const [mn, y] = String(label || "").split(" ");
@@ -14203,7 +14252,7 @@ function ReceiptMaker({ onClose, user }) {
     kind: "Fee Payment Receipt",
     month: "",
     amount: "",
-    currency: "৳",
+    currency: "$",
     method: "bKash",
     date: todayISO(),
   });
@@ -14220,6 +14269,12 @@ function ReceiptMaker({ onClose, user }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people]);
+  // প্রাপকের নিজের মুদ্রা আগে থেকে বাছা — শিক্ষার্থীর ফি-র, উস্তাদের বেতনের
+  useEffect(() => {
+    const p = people.find((x) => String(x.id) === String(f.who));
+    const c = p && (f.kind === "Salary Payment Voucher" ? p.salary_currency : p.fee_currency);
+    if (c) setF((prev) => ({ ...prev, currency: curSym(c) }));
+  }, [f.who, f.kind, people]);
   const make = () => {
     const person =
       f.who === "custom"
@@ -14310,13 +14365,13 @@ function ReceiptMaker({ onClose, user }) {
           <label style={S.label}>Amount</label>
           <div style={{ display: "flex", gap: 6 }}>
             <select
-              style={{ ...S.input, width: 78, flexShrink: 0 }}
+              style={{ ...S.input, width: 104, flexShrink: 0 }}
               value={f.currency}
               onChange={(e) => setF({ ...f, currency: e.target.value })}
               title="Currency"
             >
-              <option value="৳">৳ Taka</option>
               <option value="$">$ Dollar</option>
+              <option value="৳">৳ Taka</option>
             </select>
             <input
               type="number"
@@ -16245,6 +16300,7 @@ function MyReceiptsView({ db, user }) {
             kind: r.kind,
             month: r.month_label || r.month,
             amount: r.amount,
+            currency: r.currency || "BDT",
             method: r.method,
             date: r.sent_at ? fmtDate(r.sent_at) : r.date || todayISO(),
             rawDate: r.sent_at || r.date || todayISO(), // রিসিট ডকুমেন্টে সবসময় ইংরেজি তারিখ দেখাতে
@@ -16263,7 +16319,6 @@ function MyReceiptsView({ db, user }) {
   const year = String(new Date().getFullYear());
   const list = receipts.slice().sort((a, b) => String(b.rawDate).localeCompare(String(a.rawDate)));
   const thisYear = list.filter((x) => String(x.rawDate).startsWith(year));
-  const total = thisYear.reduce((s, x) => s + (+x.amount || 0), 0);
   const latest = list[0];
 
   return (
@@ -16275,9 +16330,9 @@ function MyReceiptsView({ db, user }) {
       ) : (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginBottom: 14 }}>
-            <Stat icon="💵" label={`Received in ${year}`} value={money(total, "BDT")} note={`${thisYear.length} ${thisYear.length === 1 ? "voucher" : "vouchers"}`} accent={C.emerald} />
+            <Stat icon="💵" label={`Received in ${year}`} value={moneyMix(thisYear.map((x) => [x.amount, x.currency]))} note={`${thisYear.length} ${thisYear.length === 1 ? "voucher" : "vouchers"}`} accent={C.emerald} />
             {latest && (
-              <Stat icon="🧾" label="Latest voucher" value={money(latest.amount, "BDT")} note={`${latest.month || latest.kind} · ${latest.date}`} accent={C.gold} onClick={() => open(latest)} />
+              <Stat icon="🧾" label="Latest voucher" value={money(latest.amount, latest.currency)} note={`${latest.month || latest.kind} · ${latest.date}`} accent={C.gold} onClick={() => open(latest)} />
             )}
           </div>
           <div style={{ ...S.card, padding: 0, overflow: "hidden" }}>
@@ -16295,7 +16350,7 @@ function MyReceiptsView({ db, user }) {
                     {x.method ? ` · ${methodEn(x.method)}` : ""} · sent by {x.sentBy}
                   </div>
                 </div>
-                <b style={{ fontSize: 15, color: C.text, whiteSpace: "nowrap" }}>{money(x.amount, "BDT")}</b>
+                <b style={{ fontSize: 15, color: C.text, whiteSpace: "nowrap" }}>{money(x.amount, x.currency)}</b>
                 <Btn sm kind="soft" onClick={() => open(x)}>
                   👁 View / Download
                 </Btn>
@@ -16626,8 +16681,8 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
         phone: joinPhone(edit.phoneIso, edit.phone),
         email: edit.email,
         guardian: edit.guardian,
-        monthly_fee: +edit.fee || DEFAULT_FEE,
-        fee_currency: edit.feeCurrency || "BDT",
+        monthly_fee: +edit.fee || defaultFeeFor(edit.feeCurrency),
+        fee_currency: edit.feeCurrency || "USD",
         class_days: edit.days || [],
         // খালি পাঠালে সার্ভার নিজেই অটো আইডি তৈরি করে দেয় (নতুন স্টুডেন্টে);
         // পরিচালক নিজে কিছু লিখলে সেটাই বসে
@@ -16818,8 +16873,8 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
       phone: "",
       email: "",
       guardian: "",
-      fee: DEFAULT_FEE,
-      feeCurrency: "BDT",
+      fee: DEFAULT_FEE_USD,
+      feeCurrency: "USD",
       days: [],
       user: "",
       pass: genPass(),
@@ -17561,13 +17616,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
               <div>
                 <label style={S.label}>Monthly fee</label>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <div className="tqa-seg" role="tablist" aria-label="Currency" style={{ display: "flex", flexShrink: 0 }}>
-                    {[["BDT", "৳ BDT"], ["USD", "$ USD"]].map(([k, l]) => (
-                      <button key={k} type="button" className={(edit.feeCurrency || "BDT") === k ? "on" : ""} onClick={() => setEdit({ ...edit, feeCurrency: k })}>
-                        {l}
-                      </button>
-                    ))}
-                  </div>
+                  <CurrencySeg value={edit.feeCurrency} onChange={(k) => setEdit({ ...edit, feeCurrency: k })} />
                   <input type="number" style={{ ...S.input, flex: 1, minWidth: 0 }} value={edit.fee} onChange={(e) => setEdit({ ...edit, fee: e.target.value })} />
                 </div>
               </div>
@@ -20118,7 +20167,7 @@ function Overview({ db, courses, user, goTo }) {
           inClassWindow(k.date, k.time, k.duration_min, 15, REJOIN_GRACE_MIN)),
     )
     .sort((a, b) => classStartMs(a.date, a.time) - classStartMs(b.date, b.time));
-  const [income, setIncome] = useState(0);
+  const [income, setIncome] = useState([]); // [[অঙ্ক, মুদ্রা], …] — কেবল যাচাই করা
   const [admissionsPending, setAdmissionsPending] = useState(0);
   const [newForms, setNewForms] = useState(0);
   const [assignmentsCount, setAssignmentsCount] = useState(0);
@@ -20169,7 +20218,8 @@ function Overview({ db, courses, user, goTo }) {
       Promise.all([api.myFees(), api.admissions()])
         .then(([fees, admissions]) => {
           if (cancelled) return;
-          setIncome(fees.reduce((s, p) => s + (+p.amount || 0), 0));
+          // ⚠️ আগে যাচাই-না-হওয়াও যোগ হতো, আর ডলারও ৳ ধরা হতো
+          setIncome(fees.filter((p) => p.status === "verified").map((p) => [p.amount, p.currency]));
           setAtt((x) => ({ ...x, verify: fees.filter((p) => p.status === "pending").length }));
           setAdmissionsPending(admissions.filter((a) => a.status === "pending").length);
           setNewForms(
@@ -20531,7 +20581,7 @@ function Overview({ db, courses, user, goTo }) {
           <Stat
             icon="💰"
             label="Total fees collected"
-            value={`৳${income.toLocaleString("en")}`}
+            value={moneyMix(income)}
             accent={C.gold}
             onClick={go("studentpayments")}
           />
@@ -21007,6 +21057,8 @@ function TrialReportModal({ user, guest, courses, onClose, onSaved }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const canReview = isAdm(user);
+  // প্রস্তাবের ফি-র মুদ্রা — অতিথির নিজের; ভর্তির পরেও এটাই থাকে
+  const [cur, setCur] = useState(guest.fee_currency || "USD");
 
   useEffect(() => {
     let alive = true;
@@ -21083,6 +21135,10 @@ function TrialReportModal({ user, guest, courses, onClose, onSaved }) {
       const saved = rep
         ? await api.editTrialReport(rep.id, body)
         : await api.createTrialReport({ ...body, student: guest.id });
+      if (canReview && cur !== guest.fee_currency) {
+        await api.editTrial(guest.id, { fee_currency: cur });
+        guest.fee_currency = cur;
+      }
       setRep(saved);
       notice("✅ Evaluation saved");
       onSaved && onSaved();
@@ -21277,13 +21333,16 @@ function TrialReportModal({ user, guest, courses, onClose, onSaved }) {
                   </select>
                 </div>
                 <div>
-                  <label style={S.label}>Monthly fee (৳)</label>
-                  <input
-                    style={S.input}
-                    type="number"
-                    value={f.offer_fee}
-                    onChange={(e) => setF({ ...f, offer_fee: e.target.value })}
-                  />
+                  <label style={S.label}>Monthly fee</label>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <CurrencySeg value={cur} onChange={setCur} />
+                    <input
+                      style={{ ...S.input, flex: 1, minWidth: 0 }}
+                      type="number"
+                      value={f.offer_fee}
+                      onChange={(e) => setF({ ...f, offer_fee: e.target.value })}
+                    />
+                  </div>
                 </div>
               </div>
               <div style={{ marginTop: 8 }}>
@@ -27260,9 +27319,9 @@ function AllTeachersView({ user, courses = [] }) {
     .sort((a, b) => String(a.name_bn || "").localeCompare(String(b.name_bn || "")));
   const teaching = teachers.filter((t) => coursesOf(t).length > 0 || studentsOf(t).length > 0);
   const taught = new Set(teachers.flatMap((t) => studentsOf(t).map((s) => String(s.id))));
-  const payroll = teachers.reduce((a, t) => a + (+t.monthly_salary || 0), 0);
+  const payroll = moneyMix(teachers.map((t) => [t.monthly_salary, t.salary_currency]));
 
-  const blankEdit = () => ({ id: null, name: "", user: "", pass: genPass(), origPass: "", phone: "", email: "", sub: "", salary: "" });
+  const blankEdit = () => ({ id: null, name: "", user: "", pass: genPass(), origPass: "", phone: "", email: "", sub: "", salary: "", salaryCurrency: "USD" });
   const toEdit = (t) => ({
     id: t.id,
     name: t.name_bn || "",
@@ -27273,6 +27332,7 @@ function AllTeachersView({ user, courses = [] }) {
     email: t.email || "",
     sub: t.sub_title || "",
     salary: t.monthly_salary || "",
+    salaryCurrency: t.salary_currency || "BDT",
   });
 
   const saveEdit = async () => {
@@ -27287,6 +27347,7 @@ function AllTeachersView({ user, courses = [] }) {
         email: edit.email,
         sub_title: edit.sub,
         monthly_salary: +edit.salary || 0,
+        salary_currency: edit.salaryCurrency || "USD",
         // পাসওয়ার্ড কেবল বদলালে যায় (ফাঁকা রাখলে আগেরটাই থাকে)
         ...(edit.pass && edit.pass !== edit.origPass ? { password: edit.pass } : {}),
       };
@@ -27402,7 +27463,7 @@ function AllTeachersView({ user, courses = [] }) {
               </a>
             ) : "",
           )}
-          {field("💵", "Monthly salary", +t.monthly_salary ? money(t.monthly_salary, "BDT") : "")}
+          {field("💵", "Monthly salary", +t.monthly_salary ? money(t.monthly_salary, t.salary_currency) : "")}
           {field("🔑", "Login ID", <span style={mono}>{t.username}</span>)}
           {isDir && field("🔒", "Password", t.plain_password ? <span style={mono}>{t.plain_password}</span> : "")}
         </div>
@@ -27487,7 +27548,7 @@ function AllTeachersView({ user, courses = [] }) {
               accent={teaching.length === teachers.length ? C.emerald : C.gold}
             />
             <Stat icon="👥" label="Students taught" value={String(taught.size)} note={`${students.length} students in total`} accent={C.blue} />
-            {isDir && <Stat icon="💵" label="Monthly salaries" value={money(payroll, "BDT")} note="All teachers together" accent={C.gold} />}
+            {isDir && <Stat icon="💵" label="Monthly salaries" value={payroll} note="All teachers together" accent={C.gold} />}
           </div>
 
           {teachers.length > 4 && (
@@ -27577,7 +27638,7 @@ function AllTeachersView({ user, courses = [] }) {
                     {+t.monthly_salary > 0 && (
                       <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
                         <span style={{ color: C.muted }}>Salary</span>
-                        <b style={{ color: C.text }}>{money(t.monthly_salary, "BDT")}</b>
+                        <b style={{ color: C.text }}>{money(t.monthly_salary, t.salary_currency)}</b>
                         <span style={{ color: C.muted }}>/ month</span>
                       </div>
                     )}
@@ -27645,8 +27706,11 @@ function AllTeachersView({ user, courses = [] }) {
               </div>
             </div>
             <div>
-              <label style={S.label}>Monthly salary (৳)</label>
-              <input style={S.input} type="number" value={edit.salary} onChange={(e) => setEdit({ ...edit, salary: e.target.value })} placeholder="0" />
+              <label style={S.label}>Monthly salary</label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <CurrencySeg value={edit.salaryCurrency} onChange={(k) => setEdit({ ...edit, salaryCurrency: k })} />
+                <input style={{ ...S.input, flex: 1, minWidth: 0 }} type="number" value={edit.salary} onChange={(e) => setEdit({ ...edit, salary: e.target.value })} placeholder="0" />
+              </div>
             </div>
           </div>
           <div style={{ fontSize: 12, color: C.muted, marginTop: 10 }}>
