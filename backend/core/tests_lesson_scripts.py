@@ -1263,8 +1263,9 @@ class Privacy(TestCase):
 
     def test_the_director_sees_everything(self):
         """সাবধানতা যেন পরিচালকের কাজ আটকে না দেয়।"""
+        # কোর্স: এখানে বানানো দুটি + migration-এ তৈরি কোর্স (যেমন Adult Quran Course)
         for p, n in (("fees", 2), ("salaries", 2), ("leaves", 2),
-                     ("courses", 2)):
+                     ("courses", self.M.Course.objects.count())):
             got = self.rows(self.boss, p)
             self.assertNotIsInstance(got, int, "পরিচালক %s পাচ্ছেন না" % p)
             self.assertEqual(len(got), n,
