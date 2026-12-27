@@ -9887,7 +9887,8 @@ const IQRA_CSS = `
   transition:transform .28s cubic-bezier(.3,1.6,.5,1),box-shadow .28s}
 .iqra-book:hover,.iqra-book:focus-visible{transform:translateY(-14px) rotate(0) scale(1.05);box-shadow:7px 16px 20px #00000050;outline:none}
 .iqra-book:active{transform:translateY(-5px) scale(.97)}
-.iqra-book[disabled]{cursor:not-allowed;filter:grayscale(.6);opacity:.75}
+.iqra-book[disabled]{cursor:not-allowed}
+.iqra-book.nolink{filter:grayscale(.6);opacity:.75}
 .iqra-spine{position:absolute;left:0;top:0;bottom:0;width:10px;border-radius:4px 0 0 4px;background:#00000033}
 .iqra-emoji{font-size:30px;line-height:1;filter:drop-shadow(0 2px 0 #00000028)}
 .iqra-btitle{font-weight:700;font-size:13.5px;line-height:1.22;display:-webkit-box;-webkit-line-clamp:5;
@@ -9897,7 +9898,6 @@ const IQRA_CSS = `
 .iqra-flag{position:absolute;top:8px;right:-7px;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;
   transform:rotate(12deg);color:#fff;background:#ff5252;box-shadow:0 2px 0 #b71c1c}
 .iqra-empty{text-align:center;color:#fbe9c4;padding:34px 12px;font-size:16px;font-weight:600}
-.iqra-book.arranging{outline:3px dashed #ffd54f;outline-offset:3px}
 .iqra-flag.warn{background:#6b7280;box-shadow:0 2px 0 #374151}
 .iqra-daily{display:flex;gap:14px;align-items:center;width:100%;margin:14px 0 0;border:none;cursor:pointer;text-align:left;
   font:inherit;color:#4a2c10;background:linear-gradient(120deg,#fff8e1,#ffe7a8);border-radius:18px;padding:12px 16px;
@@ -9922,12 +9922,22 @@ const IQRA_CSS = `
   font-weight:700;font-size:17px;text-align:center;padding:16px}
 .iqra-reader-wait b{font-size:56px;animation:iqraFloat 1.6s ease-in-out infinite}
 .iqra-reader-shield{position:absolute;top:0;right:0;width:76px;height:62px;z-index:2}
-.iqra-pen{position:absolute;bottom:8px;right:8px;font-size:15px;background:#fff;border-radius:50%;width:26px;height:26px;
-  display:grid;place-items:center;box-shadow:0 2px 0 #00000030}
-.iqra-tool{border:none;border-radius:999px;padding:10px 16px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;
-  background:#1a5c3a;color:#fff;box-shadow:0 3px 0 #123f28;white-space:nowrap}
-.iqra-tool.alt{background:#fff;color:#4a2c10;box-shadow:0 3px 0 #e6d3b0}
-.iqra-tool.on{background:#ffd54f;color:#4a2c10;box-shadow:0 3px 0 #e0a800}
+/* পরিচালক/এডমিনের অংশ — অ্যাপের সাধারণ নকশা (Fredoka নয়) */
+.lb-app{font-family:'Inter','Hind Siliguri','Noto Sans Bengali',sans-serif;color:#1a1f2e}
+.lb-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:16px}
+.lb-row{background:#fff;border:1px solid #e3e9e5;border-radius:14px;padding:11px 14px;display:flex;gap:12px;align-items:center;
+  box-shadow:0 1px 2px rgba(16,34,24,.04);transition:box-shadow .15s,border-color .15s}
+.lb-row:hover{border-color:#cfe0d6;box-shadow:0 6px 16px rgba(16,34,24,.07)}
+.lb-cover{flex:0 0 auto;width:34px;height:44px;border-radius:3px 8px 8px 3px;display:grid;place-items:center;
+  background:linear-gradient(150deg,var(--c1),var(--c2));box-shadow:2px 2px 0 #00000026}
+.lb-name{border:none;background:none;padding:0;font:inherit;font-weight:700;font-size:14.5px;color:#1a1f2e;cursor:pointer;
+  text-align:left;line-height:1.3;overflow-wrap:anywhere}
+.lb-name:hover{color:#1a5c3a;text-decoration:underline;text-underline-offset:3px;filter:none}
+.lb-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:5px;font-size:12px;color:#64748b}
+.lb-shelf{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:#334155;background:#f6f8f7;border:1px solid #e3e9e5;
+  border-radius:999px;padding:2px 9px}
+.lb-acts{display:flex;gap:6px;flex-shrink:0}
+@media (max-width:560px){.lb-row{flex-wrap:wrap}.lb-acts{width:100%;justify-content:flex-end}}
 @media (max-width:560px){.iqra-hero{padding:24px 16px 22px}.iqra-case{padding:14px 10px 16px}.iqra-row{padding:0 8px;column-gap:10px}}
 @media (prefers-reduced-motion:reduce){.iqra-star,.iqra-lantern,.iqra-moon{animation:none}.iqra-book{transition:none}}
 `;
@@ -10257,9 +10267,12 @@ function LibraryView({ user }) {
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const [only, setOnly] = useState(""); // একটিমাত্র তাক দেখাতে
-  // পরিচালক/এডমিন: "Edit books" চালু থাকলে বইয়ে চাপলে পড়ার বদলে বদলানোর ঘর খোলে
+  /* পরিচালক/এডমিন: "Shelves" = পাঠকেরা যে তাক দেখেন; "Book list" = বদলানো-মোছার
+     তালিকা (Academic Books-এর মতো)। তাকে লিংকহীন বইয়ে চাপলেও বদলানোর ঘর খোলে। */
   const canManage = isAdm(user);
-  const [arrange, setArrange] = useState(false);
+  const [tab, setTab] = useState("shelves"); // "shelves" | "list"
+  const [lq, setLq] = useState(""); // তালিকার খোঁজা
+  const [shelfF, setShelfF] = useState("all"); // "all" | "nolink" | "new" | তাকের id
   const [edit, setEdit] = useState(null); // { book, name, link, shelf }
   const [adding, setAdding] = useState(null); // { name, link, shelf }
   const [saving, setSaving] = useState(false);
@@ -10318,9 +10331,9 @@ function LibraryView({ user }) {
     return Date.now() - t < 30 * 864e5;
   };
 
+  const startEdit = (b) => setEdit({ book: b, name: b.name, link: b.link, shelf: IQRA_SHELF[b.cls] ? b.cls : "" });
   const open = (b) => {
-    if (arrange) return setEdit({ book: b, name: b.name, link: b.link, shelf: IQRA_SHELF[b.cls] ? b.cls : "" });
-    if (!b.link) return notice("This book has no link yet.");
+    if (!b.link) return canManage ? startEdit(b) : notice("This book has no link yet.");
     setReading(b);
     const next = [b.id, ...recent.filter((id) => id !== b.id)].slice(0, 8);
     setRecent(next);
@@ -10356,13 +10369,12 @@ function LibraryView({ user }) {
     }
     setSaving(false);
   };
-  const delBook = () => {
-    const b = edit.book;
+  const delBook = (b) => {
     askConfirm(`Remove "${b.name}" from the library?`, async () => {
       try {
         await api.deleteLibraryBook(b.id);
         setBooks((bs) => bs.filter((x) => x.id !== b.id));
-        setEdit(null);
+        setEdit((e) => (e && e.book.id === b.id ? null : e));
         notice("✔ Book removed from the library.");
       } catch (e) {
         notice("Could not remove the book — " + (e?.data?.error || e?.message || "please try again"));
@@ -10394,6 +10406,70 @@ function LibraryView({ user }) {
     </>
   );
 
+  // পরিচালক/এডমিনের বইয়ের তালিকা — খোঁজা আর তাক/লিংকহীন/নতুন দিয়ে ছাঁকা
+  const noLinkN = all.filter((b) => !b.link).length;
+  const newN = all.filter(isNew).length;
+  const nlq = norm(lq.trim());
+  const listed = all
+    .filter((b) => !nlq || norm(b.name).includes(nlq))
+    .filter((b) =>
+      shelfF === "all" ? true : shelfF === "nolink" ? !b.link : shelfF === "new" ? isNew(b) : b.shelf === shelfF,
+    )
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const openAdd = () => setAdding({ name: "", link: "", shelf: "" });
+  const bookRow = (b) => {
+    const [c1, c2, fg] = IQRA_COVERS[iqraHash(b.name) % IQRA_COVERS.length];
+    const { title, age } = iqraSplitName(b.name);
+    const sh = IQRA_SHELF[b.shelf];
+    return (
+      <div key={b.id} className="lb-row">
+        <span className="lb-cover" style={{ "--c1": c1, "--c2": c2, color: fg }} aria-hidden="true">
+          <Ico e={sh.emoji} size={18} strokeWidth={2.2} style={{ verticalAlign: 0 }} />
+        </span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <button
+            className="lb-name"
+            onClick={() => open(b)}
+            title={b.link ? "Open the book" : "No link yet — tap to add one"}
+          >
+            {title}
+          </button>
+          <div className="lb-meta">
+            <span className="lb-shelf">
+              <Ico e={sh.emoji} size={12} style={{ verticalAlign: "-1px" }} /> {sh.name}
+            </span>
+            {age && (
+              <Tag color="#8a6212" bg={C.amberBg}>
+                {age}
+              </Tag>
+            )}
+            {!b.link ? (
+              <Tag color={C.red} bg={C.redBg}>
+                No link — readers can't see it
+              </Tag>
+            ) : (
+              isNew(b) && (
+                <Tag color={C.blue} bg={C.blueBg}>
+                  New
+                </Tag>
+              )
+            )}
+            {b.created_at && <span>Added {fmtDate(String(b.created_at).slice(0, 10))}</span>}
+          </div>
+        </div>
+        <div className="lb-acts">
+          <Btn sm kind="soft" onClick={() => startEdit(b)} aria-label={`Edit ${b.name}`}>
+            ✏ Edit
+          </Btn>
+          <Btn sm kind="danger" onClick={() => delBook(b)} title="Remove" aria-label={`Remove ${b.name}`}>
+            🗑
+          </Btn>
+        </div>
+      </div>
+    );
+  };
+  const listView = tab === "list" && canManage;
+
   return (
     <div className="iqra-lib">
       <style>{IQRA_CSS}</style>
@@ -10421,142 +10497,230 @@ function LibraryView({ user }) {
             “Read! In the name of your Lord who created.” — Surah Al-‘Alaq 96:1
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
-            <span className="iqra-pill"><Ico e="📚" /> {visible.length} {visible.length === 1 ? "book" : "books"}</span>
-            <span className="iqra-pill"><Ico e="🪵" /> {shelvesWithBooks.length} {shelvesWithBooks.length === 1 ? "shelf" : "shelves"}</span>
-            <span className="iqra-pill"><Ico e="👆" /> Tap a book to open it</span>
-          </div>
-        </div>
-      </div>
-
-      {daily && browsing && (() => {
-        const h = iqraHash(daily.name);
-        const [c1, c2, fg] = IQRA_COVERS[h % IQRA_COVERS.length];
-        return (
-          <button className="iqra-daily" onClick={() => open(daily)}>
-            <span className="iqra-daily-cover" style={{ "--c1": c1, "--c2": c2, color: fg }}>
-              <Ico e={IQRA_SHELF[daily.shelf].emoji} size={26} style={{ verticalAlign: 0 }} />
-            </span>
-            <span style={{ minWidth: 0 }}>
-              <span className="iqra-daily-k"><Ico e="⭐" /> Book of the Day</span>
-              <span className="iqra-daily-t">{iqraSplitName(daily.name).title}</span>
-              <span className="iqra-daily-go"><Ico e="📖" /> Open and read →</span>
-            </span>
-          </button>
-        );
-      })()}
-      <div className="iqra-tools">
-        <input
-          className="iqra-search"
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Find a book…"
-          aria-label="Find a book"
-        />
-        {canManage && (
-          <>
-            <button className="iqra-tool" onClick={() => setAdding({ name: "", link: "", shelf: "" })}>
-              <Ico e="➕" /> Add a book
-            </button>
-            <button
-              className={"iqra-tool alt" + (arrange ? " on" : "")}
-              onClick={() => setArrange((a) => !a)}
-              title="Tap a book to rename it, change its link or shelf, or remove it"
-            >
-              {withIcons(arrange ? "✔ Done" : "✏️ Edit books")}
-            </button>
-          </>
-        )}
-      </div>
-      {arrange && (
-        <div style={{ margin: "-2px 0 10px", fontSize: 13.5, fontWeight: 600, color: "#7a4a1d" }}>
-          <Ico e="✏" /> Editing — tap any book to rename it, change its link or shelf, or remove it. Readers don’t see this.
-        </div>
-      )}
-      {shelvesWithBooks.length > 1 && (
-        <div className="iqra-chips" role="tablist" aria-label="Shelves">
-          <button className={"iqra-chip" + (!only ? " on" : "")} onClick={() => setOnly("")}>
-            <Ico e="✨" /> All shelves
-          </button>
-          {shelvesWithBooks.map((s) => (
-            <button
-              key={s.id}
-              className={"iqra-chip" + (only === s.id ? " on" : "")}
-              onClick={() => setOnly(only === s.id ? "" : s.id)}
-            >
-              <Ico e={s.emoji} /> {s.name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="iqra-case">
-        {books === null ? (
-          <div className="iqra-empty"><Ico e="📖" /> Opening the library…</div>
-        ) : failed && !visible.length ? (
-          <div className="iqra-empty">
-            {failed}{" "}
-            <button className="iqra-chip" onClick={load}><Ico e="🔄" /> Try again</button>
-          </div>
-        ) : !shelves.length ? (
-          <div className="iqra-empty">
-            {withIcons(
-              visible.length
-                ? "No book found — try another word 🔍"
-                : canManage
-                  ? "📭 The shelves are empty — add the first book with ➕ Add a book."
-                  : "📭 The shelves are waiting for books — new books are coming soon!",
+            {books !== null && (
+              <>
+                <span className="iqra-pill"><Ico e="📚" /> {visible.length} {visible.length === 1 ? "book" : "books"}</span>
+                <span className="iqra-pill"><Ico e="🪵" /> {shelvesWithBooks.length} {shelvesWithBooks.length === 1 ? "shelf" : "shelves"}</span>
+                <span className="iqra-pill"><Ico e="👆" /> Tap a book to open it</span>
+              </>
             )}
           </div>
-        ) : (
-          shelves.map((s) => (
-            <div key={s.id} className="iqra-shelf">
-              <div className="iqra-plaque">
-                <Ico e={s.emoji} size={19} style={{ verticalAlign: 0, color: "#8a5629" }} />
-                {s.name}
-                <span className="iqra-count">{s.books.length}</span>
-              </div>
-              <div className="iqra-row">
-                {s.books.map((b) => {
-                  const h = iqraHash(b.name);
-                  const [c1, c2, fg] = IQRA_COVERS[h % IQRA_COVERS.length];
-                  const { title, age } = iqraSplitName(b.name);
-                  return (
-                    <button
-                      key={b.id}
-                      className={"iqra-book" + (arrange ? " arranging" : "")}
-                      title={b.name}
-                      lang="en"
-                      onClick={() => open(b)}
-                      disabled={!b.link && !arrange}
-                      style={{
-                        "--c1": c1,
-                        "--c2": c2,
-                        "--fg": fg,
-                        "--h": `${156 + (h % 3) * 8}px`,
-                        "--tilt": `${((h >>> 3) % 5) - 2}deg`,
-                      }}
-                    >
-                      <span className="iqra-spine" />
-                      <span className="iqra-emoji">
-                        <Ico e={IQRA_SHELF[b.shelf].emoji} size={30} strokeWidth={2.2} style={{ verticalAlign: 0 }} />
-                      </span>
-                      <span className="iqra-btitle">{title}</span>
-                      {age && <span className="iqra-age">{age}</span>}
-                      {!b.link ? (
-                        <span className="iqra-flag warn">NO LINK</span>
-                      ) : (
-                        isNew(b) && <span className="iqra-flag">NEW</span>
-                      )}
-                      {arrange && <span className="iqra-pen"><Ico e="✏" /></span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))
-        )}
+        </div>
       </div>
+
+      {canManage && books !== null && (
+        <div className="lb-app lb-bar">
+          <div className="tqa-seg" role="tablist" aria-label="Library view">
+            <button role="tab" aria-selected={!listView} className={!listView ? "on" : ""} onClick={() => setTab("shelves")}>
+              {withIcons("🪵 Shelves")} <span style={{ opacity: 0.7 }}>{shelvesWithBooks.length}</span>
+            </button>
+            <button role="tab" aria-selected={listView} className={listView ? "on" : ""} onClick={() => setTab("list")}>
+              {withIcons("📋 Book list")} <span style={{ opacity: 0.7 }}>{all.length}</span>
+            </button>
+          </div>
+          <Btn onClick={openAdd}>➕ Add a book</Btn>
+        </div>
+      )}
+      {books === null ? (
+        <div className="lb-app">
+          <Loader text="Opening the library" />
+        </div>
+      ) : failed && !all.length ? (
+        <div className="lb-app" style={{ marginTop: 16 }}>
+          <EmptyState
+            icon="📚"
+            title="The library did not open"
+            text={failed}
+            action={<Btn onClick={load}>🔄 Try again</Btn>}
+          />
+        </div>
+      ) : listView ? (
+        <div className="lb-app" style={{ marginTop: 14 }}>
+          <div className="tqa-stats" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginBottom: 14 }}>
+            <Stat icon="📚" label="Books" value={all.length} />
+            <Stat icon="🪵" label="Shelves in use" value={`${shelvesWithBooks.length} / ${IQRA_SHELVES.length}`} />
+            <Stat
+              icon="🔗"
+              label="No link"
+              value={noLinkN}
+              accent={noLinkN ? C.red : C.emerald}
+              note={noLinkN ? "Readers can't see these" : "Every book can be opened"}
+              onClick={noLinkN ? () => setShelfF("nolink") : undefined}
+            />
+            <Stat
+              icon="✨"
+              label="New — last 30 days"
+              value={newN}
+              accent={C.blue}
+              note="Shows NEW on the cover"
+              onClick={newN ? () => setShelfF("new") : undefined}
+            />
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+            <input
+              type="search"
+              value={lq}
+              onChange={(e) => setLq(e.target.value)}
+              placeholder="Search a book…"
+              aria-label="Search library books"
+              style={{ ...S.input, flex: "1 1 220px", minWidth: 0, padding: "8px 12px" }}
+            />
+            <select
+              value={shelfF}
+              onChange={(e) => setShelfF(e.target.value)}
+              aria-label="Show books of a shelf"
+              style={{ ...S.input, width: "auto", flex: "0 1 260px", padding: "8px 10px" }}
+            >
+              <option value="all">All shelves</option>
+              <option value="nolink">No link yet ({noLinkN})</option>
+              <option value="new">New — last 30 days ({newN})</option>
+              {IQRA_SHELVES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({all.filter((b) => b.shelf === s.id).length})
+                </option>
+              ))}
+            </select>
+            {(lq || shelfF !== "all") && (
+              <Btn sm kind="ghost" onClick={() => (setLq(""), setShelfF("all"))}>
+                Clear
+              </Btn>
+            )}
+            <span style={{ fontSize: 12.5, color: C.muted, marginLeft: "auto" }}>
+              {listed.length === all.length ? `${all.length} books` : `${listed.length} of ${all.length} books`}
+            </span>
+          </div>
+          {!all.length ? (
+            <EmptyState
+              icon="📚"
+              title="No books yet"
+              text="Add the first book — its name and a Google Drive link."
+              action={<Btn onClick={openAdd}>➕ Add a book</Btn>}
+            />
+          ) : !listed.length ? (
+            <EmptyState
+              icon="🔍"
+              title="No book found"
+              text="Try another word or another shelf."
+              action={
+                <Btn kind="soft" onClick={() => (setLq(""), setShelfF("all"))}>
+                  Show all books
+                </Btn>
+              }
+            />
+          ) : (
+            <div style={{ display: "grid", gap: 8 }}>{listed.map(bookRow)}</div>
+          )}
+          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 12 }}>
+            Library books are open to everyone — every role, every course. Course books belong in Academic Books.
+          </div>
+        </div>
+      ) : !visible.length ? (
+        <div className="lb-app" style={{ marginTop: 16 }}>
+          <EmptyState
+            icon="📚"
+            title={canManage ? "The shelves are empty" : "The shelves are waiting for books"}
+            text={canManage ? "Add the first book — its name and a Google Drive link." : "New books are coming soon, InshaAllah."}
+            action={canManage && <Btn onClick={openAdd}>➕ Add a book</Btn>}
+          />
+        </div>
+      ) : (
+        <>
+          {daily && browsing && (() => {
+            const h = iqraHash(daily.name);
+            const [c1, c2, fg] = IQRA_COVERS[h % IQRA_COVERS.length];
+            return (
+              <button className="iqra-daily" onClick={() => open(daily)}>
+                <span className="iqra-daily-cover" style={{ "--c1": c1, "--c2": c2, color: fg }}>
+                  <Ico e={IQRA_SHELF[daily.shelf].emoji} size={26} style={{ verticalAlign: 0 }} />
+                </span>
+                <span style={{ minWidth: 0 }}>
+                  <span className="iqra-daily-k"><Ico e="⭐" /> Book of the Day</span>
+                  <span className="iqra-daily-t">{iqraSplitName(daily.name).title}</span>
+                  <span className="iqra-daily-go"><Ico e="📖" /> Open and read →</span>
+                </span>
+              </button>
+            );
+          })()}
+          <div className="iqra-tools">
+            <input
+              className="iqra-search"
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Find a book…"
+              aria-label="Find a book"
+            />
+          </div>
+          {shelvesWithBooks.length > 1 && (
+            <div className="iqra-chips" role="tablist" aria-label="Shelves">
+              <button className={"iqra-chip" + (!only ? " on" : "")} onClick={() => setOnly("")}>
+                <Ico e="✨" /> All shelves
+              </button>
+              {shelvesWithBooks.map((s) => (
+                <button
+                  key={s.id}
+                  className={"iqra-chip" + (only === s.id ? " on" : "")}
+                  onClick={() => setOnly(only === s.id ? "" : s.id)}
+                >
+                  <Ico e={s.emoji} /> {s.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="iqra-case">
+            {!shelves.length ? (
+              <div className="iqra-empty">{withIcons("No book found — try another word 🔍")}</div>
+            ) : (
+              shelves.map((s) => (
+                <div key={s.id} className="iqra-shelf">
+                  <div className="iqra-plaque">
+                    <Ico e={s.emoji} size={19} style={{ verticalAlign: 0, color: "#8a5629" }} />
+                    {s.name}
+                    <span className="iqra-count">{s.books.length}</span>
+                  </div>
+                  <div className="iqra-row">
+                    {s.books.map((b) => {
+                      const h = iqraHash(b.name);
+                      const [c1, c2, fg] = IQRA_COVERS[h % IQRA_COVERS.length];
+                      const { title, age } = iqraSplitName(b.name);
+                      return (
+                        <button
+                          key={b.id}
+                          className={"iqra-book" + (b.link ? "" : " nolink")}
+                          title={b.link ? b.name : `${b.name} — no link yet`}
+                          lang="en"
+                          onClick={() => open(b)}
+                          disabled={!b.link && !canManage}
+                          style={{
+                            "--c1": c1,
+                            "--c2": c2,
+                            "--fg": fg,
+                            "--h": `${156 + (h % 3) * 8}px`,
+                            "--tilt": `${((h >>> 3) % 5) - 2}deg`,
+                          }}
+                        >
+                          <span className="iqra-spine" />
+                          <span className="iqra-emoji">
+                            <Ico e={IQRA_SHELF[b.shelf].emoji} size={30} strokeWidth={2.2} style={{ verticalAlign: 0 }} />
+                          </span>
+                          <span className="iqra-btitle">{title}</span>
+                          {age && <span className="iqra-age">{age}</span>}
+                          {!b.link ? (
+                            <span className="iqra-flag warn">NO LINK</span>
+                          ) : (
+                            isNew(b) && <span className="iqra-flag">NEW</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
 
       {reading && (
         <BookReader
@@ -10566,84 +10730,87 @@ function LibraryView({ user }) {
         />
       )}
 
-      {edit && (
-        <Modal title="✏️ Edit this book" onClose={() => setEdit(null)}>
-          <label style={S.label}>Book name</label>
-          <input style={S.input} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-          <div style={{ marginTop: 12 }}>
-            <label style={S.label}>Google Drive link</label>
-            <input style={S.input} value={edit.link} onChange={(e) => setEdit({ ...edit, link: e.target.value })} />
-          </div>
-          <div style={{ marginTop: 12 }}>
-            <label style={S.label}>Shelf</label>
-            <select style={S.input} value={edit.shelf} onChange={(e) => setEdit({ ...edit, shelf: e.target.value })}>
-              {shelfOptions(guessName(edit.name))}
-            </select>
-          </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
-            <Btn onClick={saveEdit} disabled={saving}>
-              {saving ? "Saving…" : "✔ Save"}
-            </Btn>
-            {edit.book.link && (
-              <Btn
-                kind="soft"
-                onClick={() => {
-                  setReading(edit.book);
-                  setEdit(null);
-                }}
-              >
-                📖 Open book
+      {/* ঘরগুলো অ্যাপের সাধারণ অক্ষরে (তাকের Fredoka নয়) */}
+      <div className="lb-app">
+        {edit && (
+          <Modal title="✏️ Edit this book" onClose={() => setEdit(null)}>
+            <label style={S.label}>Book name</label>
+            <input style={S.input} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            <div style={{ marginTop: 12 }}>
+              <label style={S.label}>Google Drive link</label>
+              <input style={S.input} value={edit.link} onChange={(e) => setEdit({ ...edit, link: e.target.value })} />
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <label style={S.label}>Shelf</label>
+              <select style={S.input} value={edit.shelf} onChange={(e) => setEdit({ ...edit, shelf: e.target.value })}>
+                {shelfOptions(guessName(edit.name))}
+              </select>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
+              <Btn onClick={saveEdit} disabled={saving}>
+                {saving ? "Saving…" : "✔ Save"}
               </Btn>
-            )}
-            <Btn kind="danger" onClick={delBook} style={{ marginLeft: "auto" }}>
-              🗑 Remove
-            </Btn>
-          </div>
-        </Modal>
-      )}
+              {edit.book.link && (
+                <Btn
+                  kind="soft"
+                  onClick={() => {
+                    setReading(edit.book);
+                    setEdit(null);
+                  }}
+                >
+                  📖 Open book
+                </Btn>
+              )}
+              <Btn kind="danger" onClick={() => delBook(edit.book)} style={{ marginLeft: "auto" }}>
+                🗑 Remove
+              </Btn>
+            </div>
+          </Modal>
+        )}
 
-      {adding && (
-        <Modal title="➕ Add a book to the library" onClose={() => setAdding(null)}>
-          <label style={S.label}>Book name</label>
-          <input
-            style={S.input}
-            value={adding.name}
-            onChange={(e) => setAdding({ ...adding, name: e.target.value })}
-            placeholder="e.g. Allah — Aqeedah for Little Ones (Ages 5-8)"
-          />
-          <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
-            Tip: write the age in brackets — “(Ages 5-8)” — and it shows as a badge on the cover.
-          </div>
-          <div style={{ marginTop: 12 }}>
-            <label style={S.label}>Google Drive link</label>
+        {adding && (
+          <Modal title="➕ Add a book to the library" onClose={() => setAdding(null)}>
+            <label style={S.label}>Book name</label>
             <input
               style={S.input}
-              value={adding.link}
-              onChange={(e) => setAdding({ ...adding, link: e.target.value })}
-              placeholder="https://drive.google.com/file/d/…/view"
+              value={adding.name}
+              onChange={(e) => setAdding({ ...adding, name: e.target.value })}
+              placeholder="e.g. Allah — Aqeedah for Little Ones (Ages 5-8)"
             />
             <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
-              In Google Drive: right-click the book → Share → “Anyone with the link” → Copy link.
+              Tip: write the age in brackets — “(Ages 5-8)” — and it shows as a badge on the cover.
             </div>
-          </div>
-          <div style={{ marginTop: 12 }}>
-            <label style={S.label}>Shelf</label>
-            <select
-              style={S.input}
-              value={adding.shelf}
-              onChange={(e) => setAdding({ ...adding, shelf: e.target.value })}
-            >
-              {shelfOptions(guessName(adding.name))}
-            </select>
-          </div>
-          <Btn style={{ marginTop: 16, width: "100%", justifyContent: "center" }} onClick={addBook} disabled={saving}>
-            {saving ? "Adding…" : "➕ Add to the library"}
-          </Btn>
-          <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10 }}>
-            Library books are open to everyone — every role, every course.
-          </div>
-        </Modal>
-      )}
+            <div style={{ marginTop: 12 }}>
+              <label style={S.label}>Google Drive link</label>
+              <input
+                style={S.input}
+                value={adding.link}
+                onChange={(e) => setAdding({ ...adding, link: e.target.value })}
+                placeholder="https://drive.google.com/file/d/…/view"
+              />
+              <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
+                In Google Drive: right-click the book → Share → “Anyone with the link” → Copy link.
+              </div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <label style={S.label}>Shelf</label>
+              <select
+                style={S.input}
+                value={adding.shelf}
+                onChange={(e) => setAdding({ ...adding, shelf: e.target.value })}
+              >
+                {shelfOptions(guessName(adding.name))}
+              </select>
+            </div>
+            <Btn style={{ marginTop: 16, width: "100%", justifyContent: "center" }} onClick={addBook} disabled={saving}>
+              {saving ? "Adding…" : "➕ Add to the library"}
+            </Btn>
+            <div style={{ fontSize: 12.5, color: C.muted, marginTop: 10 }}>
+              Library books are open to everyone — every role, every course.
+            </div>
+          </Modal>
+        )}
+      </div>
     </div>
   );
 }
