@@ -19568,6 +19568,7 @@ function AcademicBooksView({ db, setDb, user, courses }) {
       id: b.id,
       name: b.name,
       isLink,
+      staff_only: !!b.staff_only, // শিক্ষক নির্দেশিকা — ব্যাগে "TEACHERS" চিহ্ন (আগে এটা বাদ পড়ত, চিহ্ন দেখাত না)
       file: fileUrl
         ? {
             data: fileUrl,
@@ -19669,22 +19670,20 @@ function AcademicBooksView({ db, setDb, user, courses }) {
         );
     }
     try {
-      if (isLink) await api.addBookLink(form.name.trim(), form.link.trim());
-      else await api.uploadBook(form.name.trim(), form.fileObj);
-      // নির্বাচিত কোর্সগুলোতে নতুন বই যুক্ত করো
-      if ((form.courseIds || []).length > 0) {
-        const freshBooks = await api.books();
-        const newBook = freshBooks.find((b) => b.name === form.name.trim());
-        if (newBook) {
-          await Promise.all(
-            (form.courseIds || []).map((cid) => {
-              const c = allCourses.find((x) => String(x.id) === String(cid));
-              const existing = c?.books || [];
-              if (existing.includes(newBook.id)) return Promise.resolve();
-              return api.saveCourse({ books: [...existing, newBook.id] }, cid);
-            }),
-          );
-        }
+      const newBook = isLink
+        ? await api.addBookLink(form.name.trim(), form.link.trim())
+        : await api.uploadBook(form.name.trim(), form.fileObj);
+      // নির্বাচিত কোর্সগুলোতে নতুন বই যুক্ত করো — সার্ভারের ফেরত দেওয়া id দিয়েই
+      // (আগে নাম মিলিয়ে খোঁজা হতো; একই নামের পুরনো বই থাকলে ভুল বই কোর্সে যেত)
+      if ((form.courseIds || []).length > 0 && newBook?.id) {
+        await Promise.all(
+          (form.courseIds || []).map((cid) => {
+            const c = allCourses.find((x) => String(x.id) === String(cid));
+            const existing = c?.books || [];
+            if (existing.includes(newBook.id)) return Promise.resolve();
+            return api.saveCourse({ books: [...existing, newBook.id] }, cid);
+          }),
+        );
       }
       await loadData();
       setForm(null);
@@ -19700,14 +19699,52 @@ function AcademicBooksView({ db, setDb, user, courses }) {
         try {
           await api.deleteBook(b.id);
           await loadData();
-        } catch {
-          COURSES.forEach((c) => {
-            c.books = (c.books || []).filter((x) => x !== b.id);
-          });
-          setBooks((prev) => prev.filter((x) => x.id !== b.id));
+          notice("✔ Book deleted.");
+        } catch (e) {
+          // ⚠️ আগে ব্যর্থ হলেও বইটা পাতা থেকে সরিয়ে দেওয়া হতো — মনে হতো মোছা হয়েছে, অথচ রয়ে যেত
+          notice(`Could not delete the book — ${e?.data?.error || e?.message || "please try again"}`);
         }
       },
     );
+  // কোন বই কোন কোর্সে — তালিকা থেকেই বদলানো যায় (আগে কেবল নতুন বই যোগের সময় বা কোর্স-পাতা থেকে)
+  const [coursesFor, setCoursesFor] = useState(null); // { book, ids: [কোর্স id…] }
+  const [savingCourses, setSavingCourses] = useState(false);
+  const saveCourses = async () => {
+    const { book, ids } = coursesFor;
+    const want = new Set(ids.map(String));
+    const changed = allCourses.filter((c) => want.has(String(c.id)) !== (c.books || []).includes(book.id));
+    if (!changed.length) return setCoursesFor(null);
+    setSavingCourses(true);
+    try {
+      await Promise.all(
+        changed.map((c) => {
+          const has = (c.books || []).includes(book.id);
+          return api.saveCourse({ books: has ? c.books.filter((x) => x !== book.id) : [...(c.books || []), book.id] }, c.id);
+        }),
+      );
+      await loadData();
+      setCoursesFor(null);
+      notice("✔ Courses saved.");
+    } catch (e) {
+      notice(`Could not save the courses — ${e?.data?.error || e?.message || "please try again"}`);
+    }
+    setSavingCourses(false);
+  };
+  // কোর্স বাছাইয়ের তালিকা — নতুন বই যোগ আর "Courses" দুই জায়গাতেই
+  const coursePicker = (ids, toggle) => (
+    <div className="ab-pick">
+      {allCourses.map((c) => {
+        const sel = ids.map(String).includes(String(c.id));
+        return (
+          <label key={c.id} className={sel ? "on" : ""}>
+            <input type="checkbox" checked={sel} onChange={() => toggle(c.id)} />
+            <span className="ab-dot" style={{ background: bagColorOf(c) }} />
+            <span style={{ fontWeight: 600 }}>{c.name}</span>
+          </label>
+        );
+      })}
+    </div>
+  );
   // পরিচালক সরাসরি বইয়ের নাম বদলাতে পারেন (যেমন ইংরেজি নাম দিতে চাইলে) —
   // ম্যানুয়াল ইংরেজি-অনুবাদ ম্যাপিং না রেখে সরাসরি ডাটা এডিটের অপশন
   const [editingId, setEditingId] = useState(null);
@@ -19783,154 +19820,122 @@ function AcademicBooksView({ db, setDb, user, courses }) {
       setStatus(null);
     }
   };
-  /* বইয়ের নামে ক্লিক → প্রথমবার ডাউনলোড + cache, পরেরবার cache থেকে সরাসরি */
-  const BookLink = ({ b }) => {
-    const [status, setStatus] = useState(null);
-    const busy = status === "downloading" || status === "opening";
-    const msg =
-      status === "downloading"
-        ? T("প্রথমবার নামছে…", "Downloading for the first time…")
-        : status === "opening"
-          ? T("ডিভাইস থেকে খুলছে…", "Opening from device…")
-          : status === "done"
-            ? T("Opening…", "Opening…")
-            : null;
-    const icon =
-      status === "downloading"
-        ? "⏳"
-        : status === "opening"
-          ? "⚡"
-          : status === "done"
-            ? "✅"
-            : "📖";
+  /* বইয়ের তালিকা (পরিচালক/এডমিন) — খোঁজা, কোর্স দিয়ে ছাঁকা। বইয়ের নামে চাপ দিলে খোলে:
+     প্রথমবার নামিয়ে ডিভাইসে রাখে, পরেরবার সেখান থেকে সরাসরি। */
+  const [q, setQ] = useState("");
+  const [courseF, setCourseF] = useState("all"); // "all" | "none" | কোর্স id
+  const [opening, setOpening] = useState({}); // বই id → "downloading" | "opening" | "done"
+  const openStatus = (id) => (st) => setOpening((x) => ({ ...x, [id]: st }));
+  const OPEN_TEXT = { downloading: "Downloading for the first time…", opening: "Opening from your device…", done: "Opening…" };
+  const looseN = all.filter((b) => !myIds.has(b.id)).length;
+  const staffN = all.filter((b) => b.staff_only).length;
+  const nq = normBookName(q).toLowerCase();
+  const listed = all
+    .filter((b) => !nq || normBookName(b.name).toLowerCase().includes(nq))
+    .filter((b) =>
+      courseF === "all"
+        ? true
+        : courseF === "none"
+          ? !myIds.has(b.id)
+          : bookCourses(b.id).some((c) => String(c.id) === String(courseF)),
+    )
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const bookRow = (b) => {
+    const cs = bookCourses(b.id);
+    const st = opening[b.id];
+    const busy = st === "downloading" || st === "opening";
     return (
-      <span
-        onClick={() => !busy && openBook(b, setStatus)}
-        style={{
-          fontWeight: 800,
-          fontSize: 14,
-          color: busy ? C.muted : C.emerald,
-          cursor: busy ? "wait" : "pointer",
-          borderBottom: `1.5px dashed ${busy ? C.muted : C.emerald}`,
-        }}
-        title={T(
-          busy
-            ? "Please wait a moment…"
-            : "Opens on click — downloads once the first time, then straight from your device",
-          busy
-            ? "Please wait…"
-            : "Click to open — downloads once the first time, then opens directly from your device",
-        )}
-      >
-        {withIcons(icon)} {bookNameFor(b.name)}
-        {msg && (
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 400,
-              marginLeft: 6,
-              color: C.muted,
-            }}
-          >
-            {msg}
-          </span>
-        )}
-      </span>
-    );
-  };
-  const Card = (b) => (
-    <div
-      key={b.id}
-      style={{
-        ...S.card,
-        padding: 14,
-        display: "flex",
-        gap: 12,
-        alignItems: "center",
-        flexWrap: "wrap",
-      }}
-    >
-      <div style={{ flex: 1, minWidth: 200 }}>
-        {editingId === b.id ? (
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <input
-              autoFocus
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveRename(b);
-                if (e.key === "Escape") setEditingId(null);
-              }}
-              style={{ ...S.input, padding: "6px 8px", fontSize: 13.5 }}
-            />
-            <Btn sm onClick={() => saveRename(b)}>
-              ✔
+      <div key={b.id} className="ab-row">
+        <div className={"ab-kind" + (b.isLink ? " link" : "")} aria-hidden="true">
+          <Ico e={b.isLink ? "🔗" : "📄"} size={19} style={{ verticalAlign: 0 }} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {editingId === b.id ? (
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <input
+                autoFocus
+                value={editName}
+                aria-label="New book name"
+                onChange={(e) => setEditName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") saveRename(b);
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+                style={{ ...S.input, padding: "7px 10px", fontSize: 13.5, flex: "1 1 220px", minWidth: 0 }}
+              />
+              <Btn sm onClick={() => saveRename(b)}>✔ Save</Btn>
+              <Btn sm kind="soft" onClick={() => setEditingId(null)}>Cancel</Btn>
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <button
+                className="ab-name"
+                disabled={busy}
+                onClick={() => openBook(b, openStatus(b.id))}
+                title="Open the book — the first time it downloads once, then opens straight from this device"
+              >
+                {bookNameFor(b.name)}
+              </button>
+              {isDir(user) && (
+                <button className="ab-icon" onClick={() => startRename(b)} title="Rename" aria-label={`Rename ${b.name}`}>
+                  <Ico e="✏" size={14} style={{ verticalAlign: 0 }} />
+                </button>
+              )}
+            </div>
+          )}
+          <div className="ab-meta">
+            {b.file?.data && (
+              <Tag color={b.isLink ? C.blue : C.emerald} bg={b.isLink ? C.blueBg : C.greenBg}>
+                {b.isLink ? "Drive link" : bookExt(b.file?.name) || "File"}
+              </Tag>
+            )}
+            {b.staff_only && (
+              <Tag color="#8a6212" bg={C.amberBg}>
+                Teachers only
+              </Tag>
+            )}
+            {!b.file?.data && (
+              <Tag color={C.red} bg={C.redBg}>
+                No file
+              </Tag>
+            )}
+            <span>Added {fmtDate(b.date)}</span>
+            {st && <span style={{ color: C.emerald, fontWeight: 600 }}>{OPEN_TEXT[st]}</span>}
+          </div>
+          <div className="ab-courses">
+            {cs.length ? (
+              cs.map((c) => (
+                <span key={c.id} className="ab-course">
+                  <span className="ab-dot" style={{ background: bagColorOf(c) }} />
+                  {c.name}
+                </span>
+              ))
+            ) : (
+              <span className="ab-loose">
+                <Ico e="⚠" size={13} style={{ verticalAlign: "-2px" }} /> Not in a course yet — students can't see it
+              </span>
+            )}
+          </div>
+        </div>
+        {isDir(user) && (
+          <div className="ab-acts">
+            <Btn sm kind="soft" onClick={() => setCoursesFor({ book: b, ids: cs.map((c) => c.id) })}>
+              🎒 Courses
             </Btn>
-            <Btn sm kind="soft" onClick={() => setEditingId(null)}>
-              ✕
+            <Btn sm kind="danger" onClick={() => del(b)} title="Delete" aria-label={`Delete ${b.name}`}>
+              🗑
             </Btn>
           </div>
-        ) : (
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <BookLink b={b} />
-            {isDir(user) && (
-              <button
-                onClick={() => startRename(b)}
-                title="Rename book"
-                style={{
-                  border: "none",
-                  background: "none",
-                  cursor: "pointer",
-                  fontSize: 13,
-                  color: C.muted,
-                  padding: 0,
-                }}
-              >
-                <Ico e="✏" />
-              </button>
-            )}
-          </span>
         )}
-        <div style={{ fontSize: 11.5, color: C.muted, marginTop: 3 }}>
-          {b.isLink ? (
-            <Tag color={C.blue} bg={C.blueBg}>
-              🔗 {T("লিংক", "Link")}
-            </Tag>
-          ) : (
-            <>
-              <Tag color={C.blue} bg={C.blueBg}>
-                {bookExt(b.file?.name)}
-              </Tag>{" "}
-              {b.file?.name || T("ফাইল সংযুক্ত নেই", "No file attached")}
-            </>
-          )}
-          {user.role !== "student" && (
-            <> · Added: {fmtDate(b.date)}</>
-          )}
-          {isAdm(user) && (
-            <span>
-              {" "}
-              · Courses:{" "}
-              {bookCourses(b.id)
-                .map((c) => c.name)
-                .join(", ") || "Not enrolled in any course"}
-            </span>
-          )}
-        </div>
       </div>
-      {isDir(user) && (
-        <Btn sm kind="danger" onClick={() => del(b)}>
-          🗑
-        </Btn>
-      )}
-    </div>
-  );
+    );
+  };
   return (
     <Section
       title={T("Academic Books", "Academic Books")}
       sub={
         isAdm(user)
-          ? "Every course is a school bag — open a bag to see its books. Manage books in the Book list."
+          ? "Every course is a school bag — open a bag to see its books. Add, rename and place books in courses from the Book list."
           : "Your school bags — one for each course you study. Tap a bag to open it, then tap a book to read."
       }
       action={
@@ -19945,43 +19950,141 @@ function AcademicBooksView({ db, setDb, user, courses }) {
         )
       }
     >
-      {/* viewer state সরানো হয়েছে — BookLink সরাসরি ডিভাইসে খোলে */}
+      <style>{`
+        .ab-row{background:#fff;border:1px solid ${C.line};border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;
+          box-shadow:0 1px 2px rgba(16,34,24,.04);transition:box-shadow .15s,border-color .15s}
+        .ab-row:hover{border-color:#cfe0d6;box-shadow:0 6px 16px rgba(16,34,24,.07)}
+        .ab-kind{width:40px;height:40px;border-radius:11px;flex-shrink:0;display:grid;place-items:center;background:#eef4f0;color:${C.emerald}}
+        .ab-kind.link{background:${C.blueBg};color:${C.blue}}
+        .ab-name{border:none;background:none;padding:0;font:inherit;font-weight:700;font-size:14.5px;color:${C.text};cursor:pointer;
+          text-align:left;line-height:1.3;overflow-wrap:anywhere}
+        .ab-name:hover{color:${C.emerald};text-decoration:underline;text-underline-offset:3px;filter:none}
+        .ab-name:disabled{cursor:wait;color:${C.muted}}
+        .ab-icon{border:none;background:none;color:${C.muted};cursor:pointer;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex-shrink:0}
+        .ab-icon:hover{background:#eef3f0;color:${C.emeraldD};filter:none}
+        .ab-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:5px;font-size:12px;color:${C.muted}}
+        .ab-courses{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+        .ab-course{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#334155;background:#f6f8f7;
+          border:1px solid ${C.line};border-radius:999px;padding:3px 10px}
+        .ab-dot{width:9px;height:9px;border-radius:3px;flex-shrink:0;display:inline-block}
+        .ab-loose{font-size:12px;font-weight:600;color:#a16207}
+        .ab-acts{display:flex;gap:6px;flex-shrink:0}
+        .ab-pick{border:1.5px solid ${C.line};border-radius:12px;padding:6px;background:#fff;max-height:260px;overflow-y:auto}
+        .ab-pick label{display:flex;gap:9px;align-items:center;padding:8px 9px;font-size:13.5px;cursor:pointer;border-radius:9px}
+        .ab-pick label:hover{background:#f4f8f6}
+        .ab-pick label.on{background:${C.greenBg}}
+        @media(max-width:560px){.ab-row{flex-wrap:wrap}.ab-acts{width:100%;justify-content:flex-end}}
+      `}</style>
       {booksLoading && <Loader text={T("বই লোড হচ্ছে", "Loading books")} />}
-      {!booksLoading && visible.length === 0 && isAdm(user) && tab === "list" && (
-        <div
-          style={{
-            ...S.card,
-            textAlign: "center",
-            color: C.muted,
-            padding: 28,
-          }}
-        >
-          <Ico e="📚" />{" "}
-          {isAdm(user)
-            ? 'No books added yet — start with "+ Add book".'
-            : T(
-                "আপনার কোর্সে এখনো কোনো বই নির্ধারিত হয়নি।",
-                "No books have been assigned to your course yet.",
-              )}
-        </div>
-      )}
       {isAdm(user) && !booksLoading && (
-        <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-          <Btn sm kind={tab === "bags" ? "primary" : "soft"} onClick={() => setTab("bags")}>
-            🎒 School bags
-          </Btn>
-          <Btn sm kind={tab === "list" ? "primary" : "soft"} onClick={() => setTab("list")}>
-            📋 Book list (manage)
-          </Btn>
+        <div className="tqa-seg" role="tablist" aria-label="Academic books view" style={{ marginBottom: 14 }}>
+          <button role="tab" aria-selected={tab === "bags"} className={tab === "bags" ? "on" : ""} onClick={() => setTab("bags")}>
+            {withIcons("🎒 School bags")} <span style={{ opacity: 0.7 }}>{bags.length}</span>
+          </button>
+          <button role="tab" aria-selected={tab === "list"} className={tab === "list" ? "on" : ""} onClick={() => setTab("list")}>
+            {withIcons("📋 Book list")} <span style={{ opacity: 0.7 }}>{all.length}</span>
+          </button>
         </div>
       )}
-      {!booksLoading &&
-        (isAdm(user) && tab === "list" ? (
-          <div style={{ display: "grid", gap: 10 }}>{visible.map(Card)}</div>
-        ) : (
-          <SchoolBags bags={bags} label={(b) => bookNameFor(b.name)} onRead={readFromBag} />
-        ))}
+      {!booksLoading && isAdm(user) && tab === "list" && (
+        <>
+          <div className="tqa-stats" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginBottom: 14 }}>
+            <Stat icon="📚" label="Books" value={all.length} />
+            <Stat icon="🎒" label="In a course" value={all.length - looseN} />
+            <Stat
+              icon="⚠"
+              label="Not in a course"
+              value={looseN}
+              accent={looseN ? "#b45309" : C.emerald}
+              note={looseN ? "Students can't see these" : "Every book has a course"}
+              onClick={looseN ? () => setCourseF("none") : undefined}
+            />
+            {staffN > 0 && <Stat icon="🧑‍🏫" label="Teachers only" value={staffN} accent={C.gold} />}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search a book…"
+              aria-label="Search books"
+              style={{ ...S.input, flex: "1 1 220px", minWidth: 0, padding: "8px 12px" }}
+            />
+            <select
+              value={courseF}
+              onChange={(e) => setCourseF(e.target.value)}
+              aria-label="Show books of a course"
+              style={{ ...S.input, width: "auto", flex: "0 1 240px", padding: "8px 10px" }}
+            >
+              <option value="all">All courses</option>
+              <option value="none">Not in a course yet ({looseN})</option>
+              {[...allCourses]
+                .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({(c.books || []).filter((id) => all.some((b) => b.id === id)).length})
+                  </option>
+                ))}
+            </select>
+            {(q || courseF !== "all") && (
+              <Btn sm kind="ghost" onClick={() => (setQ(""), setCourseF("all"))}>
+                Clear
+              </Btn>
+            )}
+            <span style={{ fontSize: 12.5, color: C.muted, marginLeft: "auto" }}>
+              {listed.length === all.length ? `${all.length} books` : `${listed.length} of ${all.length} books`}
+            </span>
+          </div>
+          {!all.length ? (
+            <EmptyState
+              icon="📚"
+              title="No books yet"
+              text={isDir(user) ? "Add the first book — a PDF from your device or a Google Drive link." : "The director has not added any books yet."}
+              action={
+                isDir(user) && (
+                  <Btn onClick={() => setForm({ name: "", file: null, fileObj: null, courseIds: [], mode: "file", link: "" })}>
+                    + Add book
+                  </Btn>
+                )
+              }
+            />
+          ) : !listed.length ? (
+            <EmptyState icon="🔍" title="No books match" text="Try another word or course." />
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>{listed.map(bookRow)}</div>
+          )}
+        </>
+      )}
+      {!booksLoading && !(isAdm(user) && tab === "list") && (
+        <SchoolBags bags={bags} label={(b) => bookNameFor(b.name)} onRead={readFromBag} />
+      )}
       {reading && <BookReader book={reading} emoji="📖" onClose={() => setReading(null)} />}
+      {coursesFor && (
+        <Modal title="Which courses have this book?" onClose={() => !savingCourses && setCoursesFor(null)}>
+          <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 4 }}>{coursesFor.book.name}</div>
+          <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 10 }}>
+            Students see a book in the school bag of each course it is in.
+          </div>
+          {allCourses.length ? (
+            coursePicker(coursesFor.ids, (cid) =>
+              setCoursesFor((x) => ({
+                ...x,
+                ids: x.ids.map(String).includes(String(cid)) ? x.ids.filter((i) => String(i) !== String(cid)) : [...x.ids, cid],
+              })),
+            )
+          ) : (
+            <EmptyState icon="🎒" title="No courses yet" text="Create a course first on the Courses page." />
+          )}
+          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <Btn kind="soft" style={{ flex: 1, justifyContent: "center" }} disabled={savingCourses} onClick={() => setCoursesFor(null)}>
+              Cancel
+            </Btn>
+            <Btn style={{ flex: 1, justifyContent: "center" }} disabled={savingCourses} onClick={saveCourses}>
+              {savingCourses ? "Saving…" : "✔ Save"}
+            </Btn>
+          </div>
+        </Modal>
+      )}
       {form && (
         <Modal title="+ Add book" onClose={() => setForm(null)}>
           <label style={S.label}>Enter the book name</label>
@@ -20066,60 +20169,7 @@ function AcademicBooksView({ db, setDb, user, courses }) {
               <label style={S.label}>
                 <Ico e="📖" /> Which course to add it to? (optional — can also be added later from course edit)
               </label>
-              <div
-                style={{
-                  border: `1.5px solid ${C.line}`,
-                  borderRadius: 10,
-                  padding: 6,
-                  background: "#fff",
-                  maxHeight: 160,
-                  overflowY: "auto",
-                }}
-              >
-                {allCourses.map((c) => {
-                  const sel = (form.courseIds || []).includes(c.id);
-                  const full = false; // কোনো সীমা নেই — যত খুশি বই যোগ করা যাবে
-                  return (
-                    <label
-                      key={c.id}
-                      style={{
-                        display: "flex",
-                        gap: 8,
-                        alignItems: "center",
-                        padding: "6px 8px",
-                        fontSize: 13,
-                        cursor: full ? "not-allowed" : "pointer",
-                        borderRadius: 8,
-                        background: sel ? C.greenBg : "transparent",
-                        opacity: full ? 0.45 : 1,
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={sel}
-                        disabled={full}
-                        onChange={() => toggleCourse(c.id)}
-                      />
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: 3,
-                          background: c.color || C.emerald,
-                          flexShrink: 0,
-                          display: "inline-block",
-                        }}
-                      />
-                      <b>{c.name}</b>
-                      {full && (
-                        <span style={{ fontSize: 11, color: C.red }}>
-                          (6 complete)
-                        </span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
+              {coursePicker(form.courseIds || [], toggleCourse)}
               {(form.courseIds || []).length > 0 && (
                 <div style={{ fontSize: 11.5, color: C.emerald, marginTop: 4 }}>
                   <Ico e="✔" /> Will be added to {bn((form.courseIds || []).length)} course(s)
