@@ -1990,6 +1990,30 @@ const LOGIN_ROLES = [
    প্রতিটি কার্ডে "This ID/password isn't for this role" দেখাত। (২০২৬-১২-০১) */
 const loginCardFor = (accountRole) => (accountRole === "trial" ? "student" : accountRole);
 const ACADEMY_WA = "8801402499027";
+const APP_URL = "https://app.tarbiyatulquran.org";
+/* লগইন-বার্তা — শিক্ষক ও শিক্ষার্থী সবার জন্য এক ছাঁচ, ইংরেজিতে (মালিকের নির্দেশ, ২০২৬-১২-২৭)।
+   এক বার্তায় ভূমিকা, আইডি, পাসওয়ার্ড আর সেই ভূমিকার ইনস্টল-লিংক: ?role=teacher/student
+   খুললে সেই ভূমিকার লগইন ফর্ম আসে, আর ইনস্টল করলে অ্যাপের নাম হয় "TQA Teacher"/"TQA Student"
+   (index.html + manifest-*.json)। `to` = যিনি বার্তা পাবেন (শিক্ষার্থীর বেলায় সাধারণত অভিভাবক)। */
+const LOGIN_ROLE_EN = { teacher: "Teacher", student: "Student", admin: "Admin", director: "Director" };
+const loginMessage = ({ role = "student", name, to, id, password, intro }) => {
+  const r = LOGIN_ROLE_EN[role] ? role : "student";
+  const forOther = to && name && String(to).trim() !== String(name).trim();
+  return [
+    "Assalamu Alaikum.",
+    ...(intro ? [intro] : []),
+    forOther
+      ? `${to}, here is ${name}'s login for the Tarbiyatul Quran Academy app:`
+      : `${name || to || "Dear"}, here is your login for the Tarbiyatul Quran Academy app:`,
+    `Role: ${LOGIN_ROLE_EN[r]}`,
+    `ID: ${id}`,
+    `Password: ${password}`,
+    `App: ${APP_URL}/?role=${r}`,
+    `Open the link and tap "Install", then log in with ${forOther ? "the" : "your"} ID and Password.`,
+    `Do not share ${forOther ? "the" : "your"} ID and Password with anyone.`,
+    `Any problem? WhatsApp: +${ACADEMY_WA}`,
+  ].join("\n");
+};
 
 function Login({ onLogin }) {
   const roleOf = (k) => LOGIN_ROLES.find((x) => x.key === k);
@@ -12360,9 +12384,16 @@ function AdmissionsView({ db, setDb, user, refresh }) {
   };
   const waHref = (a, text) => `https://wa.me/${digits(a.contact)}?text=${encodeURIComponent(text)}`;
   const loginMsg = (a) =>
-    `Assalamu Alaikum ${a.guardian || ""},\n\nAlhamdulillah, ${a.name}'s admission to Tarbiyatul Quran Academy is complete.\nLogin ID: ${a.newLogin}\nPassword: ${a.newPass}\n\nPortal: ${window.location.origin}`;
+    loginMessage({
+      role: "student",
+      name: a.name,
+      to: a.guardian || a.name,
+      id: a.newLogin,
+      password: a.newPass,
+      intro: `Alhamdulillah, ${a.name}'s admission to Tarbiyatul Quran Academy is complete.`,
+    });
   const copyLogin = (a) =>
-    (navigator.clipboard ? navigator.clipboard.writeText(`ID: ${a.newLogin}\nPassword: ${a.newPass}`) : Promise.reject()).then(
+    (navigator.clipboard ? navigator.clipboard.writeText(loginMsg(a)) : Promise.reject()).then(
       () => notice("✔ Login copied"),
       () => notice("Could not copy — please select and copy by hand."),
     );
@@ -17118,11 +17149,14 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
         ),
     )
     .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
-  const copyLogin = (s) =>
-    (navigator.clipboard ? navigator.clipboard.writeText(`ID: ${s.user}\nPassword: ${s.pass}`) : Promise.reject()).then(
+  const copyLogin = (s) => {
+    if (!s.pass || s.pass === "••••") return notice(`No password is saved for ${s.name} — set a new one with Edit first.`);
+    const text = loginMessage({ role: "student", name: s.name, to: s.guardian || s.name, id: s.user, password: s.pass });
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
       () => notice(`✔ ${s.name}'s login copied`),
       () => notice("Could not copy — please select and copy by hand."),
     );
+  };
   const openEdit = (s) => {
     const p = splitPhone(s.phone);
     setEdit({
@@ -17623,12 +17657,26 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
                       </div>
                       <button
                         onClick={() => copyLogin(s)}
-                        title="Copy ID and password"
+                        title="Copy the login message (role, ID, password and app link)"
                         aria-label={`Copy ${s.name}'s login`}
                         style={{ border: `1px solid ${C.line}`, background: "#fff", borderRadius: 8, cursor: "pointer", color: C.emerald, padding: "4px 7px", display: "grid", placeItems: "center", flexShrink: 0 }}
                       >
                         <Ico e="📋" size={14} style={{ verticalAlign: 0 }} />
                       </button>
+                      {s.user && s.pass && s.pass !== "••••" && String(s.phone || "").replace(/\D/g, "").length >= 8 && (
+                        <a
+                          href={`https://wa.me/${String(s.phone).replace(/\D/g, "")}?text=${encodeURIComponent(
+                            loginMessage({ role: "student", name: s.name, to: s.guardian || s.name, id: s.user, password: s.pass }),
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Send the login on WhatsApp — role, ID, password and app link in one message"
+                          aria-label={`Send ${s.name}'s login on WhatsApp`}
+                          style={{ border: "none", background: "#25D366", borderRadius: 8, color: "#fff", padding: "5px 8px", display: "grid", placeItems: "center", flexShrink: 0, textDecoration: "none" }}
+                        >
+                          <Ico e="💬" size={14} style={{ verticalAlign: 0 }} />
+                        </a>
+                      )}
                     </div>
 
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
@@ -27713,7 +27761,12 @@ function AllTeachersView({ user, courses = [] }) {
     });
 
   const copyLogin = (t) =>
-    (navigator.clipboard ? navigator.clipboard.writeText(`ID: ${t.username}\nPassword: ${t.plain_password}`) : Promise.reject()).then(
+    (navigator.clipboard
+      ? navigator.clipboard.writeText(
+          loginMessage({ role: "teacher", name: t.name_bn || t.username, id: t.username, password: t.plain_password }),
+        )
+      : Promise.reject()
+    ).then(
       () => notice(`✔ ${t.name_bn}'s login copied`),
       () => notice("Could not copy — please select and copy by hand."),
     );
@@ -27964,12 +28017,26 @@ function AllTeachersView({ user, courses = [] }) {
                       {isDir && t.plain_password && (
                         <button
                           onClick={() => copyLogin(t)}
-                          title="Copy ID and password"
+                          title="Copy the login message (role, ID, password and app link)"
                           aria-label={`Copy ${t.name_bn}'s login`}
                           style={{ border: `1px solid ${C.line}`, background: "#fff", borderRadius: 8, cursor: "pointer", color: C.emerald, padding: "4px 7px", display: "grid", placeItems: "center", flexShrink: 0 }}
                         >
                           <Ico e="📋" size={14} style={{ verticalAlign: 0 }} />
                         </button>
+                      )}
+                      {isDir && t.plain_password && phoneDigits(t.phone).length >= 8 && (
+                        <a
+                          href={`https://wa.me/${phoneDigits(t.phone)}?text=${encodeURIComponent(
+                            loginMessage({ role: "teacher", name: t.name_bn || t.username, id: t.username, password: t.plain_password }),
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Send the login on WhatsApp — role, ID, password and app link in one message"
+                          aria-label={`Send ${t.name_bn}'s login on WhatsApp`}
+                          style={{ border: "none", background: "#25D366", borderRadius: 8, color: "#fff", padding: "5px 8px", display: "grid", placeItems: "center", flexShrink: 0, textDecoration: "none" }}
+                        >
+                          <Ico e="💬" size={14} style={{ verticalAlign: 0 }} />
+                        </a>
                       )}
                     </div>
 
@@ -28109,11 +28176,16 @@ function LoginSendView({ user }) {
     setOpen(null);
   };
 
+  // এক ক্লিকে: ভূমিকা, আইডি, পাসওয়ার্ড ও সেই ভূমিকার ইনস্টল-লিংকসহ ইংরেজি বার্তা (loginMessage)
   const msgFor = (u) => {
     const name = u.name_bn || u.username;
-    return isT
-      ? `Assalamu Alaikum ${name},\n\nYour login details for Tarbiyatul Quran Academy:\nID: ${u.username}\nPassword: ${u.plain_password}\n\nPortal: ${window.location.origin}`
-      : `Assalamu Alaikum ${u.guardian || name},\n\nLogin details for ${name}'s portal:\nID: ${u.username}\nPassword: ${u.plain_password}\n\nPortal: ${window.location.origin}`;
+    return loginMessage({
+      role: isT ? "teacher" : "student",
+      name,
+      to: isT ? name : u.guardian || name,
+      id: u.username,
+      password: u.plain_password,
+    });
   };
   const sendOne = (u) => {
     const num = phoneOf(u);
@@ -29981,9 +30053,14 @@ export default function App() {
   useEffect(() => {
     // ওয়েবসাইটের "Login" (?role=...) থেকে এলে সবসময় পাসওয়ার্ড ফর্ম দেখাই —
     // আগের সেশন থাকলেও মুছে দিই, যাতে পাসওয়ার্ড ছাড়া কেউ কোনোভাবেই না ঢোকে।
+    // ⚠️ ব্যতিক্রম: ইনস্টল করা অ্যাপ। ভূমিকার ইনস্টল-লিংকে (?role=teacher/student) ইনস্টল
+    // করলে অ্যাপের start_url-এই ?role থাকে — আগে প্রতিবার অ্যাপ খুললেই লগআউট হয়ে যেত।
+    // ইনস্টল করা অ্যাপ নিজের যন্ত্রেই খোলে, ওয়েবসাইটের লিংক নয়; তাই সেখানে সেশন থাকে।
     let cameFromLogin = false;
     try {
-      cameFromLogin = new URLSearchParams(window.location.search).has("role");
+      const standalone =
+        !!window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true;
+      cameFromLogin = new URLSearchParams(window.location.search).has("role") && !standalone;
     } catch {
       cameFromLogin = false;
     }
