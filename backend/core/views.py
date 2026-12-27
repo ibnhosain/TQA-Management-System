@@ -2853,14 +2853,12 @@ class AdmissionViewSet(viewsets.ModelViewSet):
         # গ্রহণের পর অভিভাবকের WhatsApp এ আইডি-পাসওয়ার্ডসহ স্বাগত বার্তা
         phone = "".join(ch for ch in a.contact if ch.isdigit())
         if len(phone) >= 8:
-            text = (f"Assalamu Alaikum wa Rahmatullah. Alhamdulillah — {a.name}'s admission "
-                    f"to Tarbiyatul Quran Academy is confirmed. Log in to our portal to join "
-                    f"regular classes:\n\n"
-                    f"🔗 https://app.tarbiyatulquran.org\n"
-                    f"👤 ID: {username}\n"
-                    f"🔑 Password: {pwd}\n\n"
-                    f"Please change the password after your first login. "
-                    f"Jazakumullahu Khairan. — Tarbiyatul Quran Academy")
+            # অ্যাপের "Send Login Info"-এর হুবহু একই বার্তা (utils.login_message)
+            from .utils import login_message
+            text = login_message(
+                role="student", name=a.name, to=a.guardian or a.name,
+                username=username, password=pwd,
+                intro=f"Alhamdulillah, {a.name}'s admission to Tarbiyatul Quran Academy is complete.")
             from .tasks import dispatch_whatsapp
             m = WaMessage.objects.create(to_name=a.name, phone=phone, text=text, reason="reminder")
             try:

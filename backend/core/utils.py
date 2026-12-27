@@ -41,3 +41,32 @@ def make_trial_username(User):
             return name
         n += 1
     raise RuntimeError("Could not generate a trial ID")
+
+
+APP_URL = "https://app.tarbiyatulquran.org"
+ACADEMY_WA = "8801402499027"
+_LOGIN_ROLE_EN = {"teacher": "Teacher", "student": "Student", "admin": "Admin", "director": "Director"}
+
+
+def login_message(*, role="student", name="", to="", username, password, intro=""):
+    """লগইনের বার্তা (ইংরেজি) — অ্যাপের loginMessage()-এর হুবহু একই লেখা
+    (frontend/src/tqa-management-system.jsx)। একটা বদলালে অন্যটাও বদলাবেন।
+
+    লিংকে ?role= থাকে, তাই ইনস্টল করা অ্যাপ সেই পদের লগইন নিয়েই খোলে।
+    `to` আলাদা হলে (অভিভাবক) বার্তা তাঁকে উদ্দেশ করে, শিক্ষার্থীর নামে।
+    """
+    r = role if role in _LOGIN_ROLE_EN else "student"
+    name, to = (name or "").strip(), (to or "").strip()
+    for_other = bool(to and name and to != name)
+    the = "the" if for_other else "your"
+    lines = ["Assalamu Alaikum."]
+    if intro:
+        lines.append(intro)
+    lines.append(f"{to}, here is {name}'s login for the Tarbiyatul Quran Academy app:" if for_other
+                 else f"{name or to or 'Dear'}, here is your login for the Tarbiyatul Quran Academy app:")
+    lines += [f"Role: {_LOGIN_ROLE_EN[r]}", f"ID: {username}", f"Password: {password}",
+              f"App: {APP_URL}/?role={r}",
+              f'Open the link and tap "Install", then log in with {the} ID and Password.',
+              f"Do not share {the} ID and Password with anyone.",
+              f"Any problem? WhatsApp: +{ACADEMY_WA}"]
+    return "\n".join(lines)

@@ -1996,6 +1996,8 @@ const APP_URL = "https://app.tarbiyatulquran.org";
    খুললে সেই ভূমিকার লগইন ফর্ম আসে, আর ইনস্টল করলে অ্যাপের নাম হয় "TQA Teacher"/"TQA Student"
    (index.html + manifest-*.json)। `to` = যিনি বার্তা পাবেন (শিক্ষার্থীর বেলায় সাধারণত অভিভাবক)। */
 const LOGIN_ROLE_EN = { teacher: "Teacher", student: "Student", admin: "Admin", director: "Director" };
+/* লগইনের বার্তা — ভর্তি গ্রহণে server যেটা নিজে পাঠায় (backend core/utils.py login_message)
+   সেটাও হুবহু এই লেখা। একটা বদলালে অন্যটাও বদলাবেন। */
 const loginMessage = ({ role = "student", name, to, id, password, intro }) => {
   const r = LOGIN_ROLE_EN[role] ? role : "student";
   const forOther = to && name && String(to).trim() !== String(name).trim();
