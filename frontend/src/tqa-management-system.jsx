@@ -10226,26 +10226,142 @@ function OpenBag({ bag, label, onRead, onClose }) {
 function SchoolBags({ bags, label, onRead }) {
   const [openId, setOpenId] = useState(null);
   const open = bags.find((b) => b.id === openId);
+  // বড়দের কোর্স ব্যাগ নয়, তাক (CourseShelf)
+  const kidBags = bags.filter((b) => !b.shelf);
+  const shelves = bags.filter((b) => b.shelf);
   return (
     <div className="bag-wrap">
-      <style>{BAG_CSS}</style>
+      <style>{BAG_CSS + SHELF_CSS}</style>
       {!bags.length ? (
         <div style={{ ...S.card, textAlign: "center", color: C.muted, padding: 28 }}>
           <Ico e="🎒" /> No school bag yet — your course books will appear here once you join a course.
         </div>
       ) : (
-        <div className="bag-grid">
-          {bags.map((bag) => (
-            <button key={bag.id} className="bag-card" onClick={() => setOpenId(bag.id)} title={`Open the ${bag.name} bag`}>
-              <BagSvg color={bag.color} books={bag.books} />
-              <span className="bag-name">{bag.name}</span>
-              <span className="bag-sub">Tap to open</span>
-            </button>
+        kidBags.length > 0 && (
+          <div className="bag-grid">
+            {kidBags.map((bag) => (
+              <button key={bag.id} className="bag-card" onClick={() => setOpenId(bag.id)} title={`Open the ${bag.name} bag`}>
+                <BagSvg color={bag.color} books={bag.books} />
+                <span className="bag-name">{bag.name}</span>
+                <span className="bag-sub">Tap to open</span>
+              </button>
+            ))}
+          </div>
+        )
+      )}
+      {shelves.length > 0 && (
+        <div style={{ marginTop: kidBags.length ? 22 : 0 }}>
+          {shelves.map((bag) => (
+            <CourseShelf key={bag.id} bag={bag} label={label} onRead={onRead} />
           ))}
         </div>
       )}
       {open && <OpenBag bag={open} label={label} onRead={onRead} onClose={() => setOpenId(null)} />}
     </div>
+  );
+}
+
+/* বড়দের কোর্স (যেমন "Adult Quran Course") — মালিকের নির্দেশ (২০২৬-১২-২৭): বড়দের বই
+   বাচ্চাদের স্কুলব্যাগে নয়, বইয়ের তাকে। কোর্সের নাম দেখে চেনা হয়। তাকে বই বসে বইয়ের
+   ক্রমে (id), পাশাপাশি ইংরেজি ও বাংলা সংস্করণ একই রঙে। অক্ষর অ্যাপের সাধারণ (Fredoka নয়)। */
+const isAdultCourse = (c) => /\badult\b/i.test(String(c?.name || ""));
+const isBanglaText = (s) => /[\u0980-\u09FF]/.test(String(s || ""));
+const SHELF_COVERS = [
+  ["#23704f", "#134631"],
+  ["#2d5f8f", "#1b3c5f"],
+  ["#7b4a8e", "#503062"],
+  ["#a2622c", "#6f421c"],
+  ["#3c6f6b", "#264745"],
+  ["#8b3c3c", "#5d2626"],
+];
+const SHELF_CSS = `
+.cs-wrap{font-family:'Inter','Hind Siliguri','Noto Sans Bengali',sans-serif;color:#1a1f2e;background:#fff;border:1px solid #e3e9e5;
+  border-radius:18px;padding:16px;box-shadow:0 1px 2px rgba(16,34,24,.04)}
+.cs-wrap+.cs-wrap{margin-top:16px}
+.cs-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.cs-ico{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;flex-shrink:0;color:#fff;background:var(--cs)}
+.cs-head b{display:block;font-size:16.5px;line-height:1.25}
+.cs-head small{display:block;font-size:12.5px;color:#64748b;margin-top:2px}
+.cs-shelf{border-radius:14px;padding:10px 10px 0;background:linear-gradient(#6b4527,#553519);box-shadow:inset 0 0 0 5px #4a2d14}
+/* প্রতিটি সারি ২১৬px, নিচের ১৬px কাঠের পাটাতন — বই বেশি হলে নতুন সারি নিজের পাটাতনে */
+.cs-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));grid-auto-rows:216px;align-items:end;justify-items:center;
+  column-gap:12px;padding:0 10px;border-radius:10px;
+  background:repeating-linear-gradient(to bottom,#2f1f12 0,#3f2a18 200px,#c49058 200px,#8d5b2c 216px);box-shadow:inset 0 10px 18px #00000055}
+.cs-book{position:relative;width:100%;max-width:128px;height:178px;margin-bottom:16px;border:none;border-radius:3px 9px 9px 3px;
+  padding:16px 10px 12px 16px;background:linear-gradient(155deg,var(--c1),var(--c2));color:#fff;text-align:left;cursor:pointer;font:inherit;
+  display:flex;flex-direction:column;gap:8px;box-shadow:3px 4px 0 #00000040,inset -3px 0 0 #ffffff26;transition:transform .2s,box-shadow .2s}
+.cs-book::before,.cs-book::after{content:"";position:absolute;left:16px;right:10px;height:2px;background:#e9c46a;opacity:.85}
+.cs-book::before{top:9px}.cs-book::after{bottom:9px}
+.cs-book:hover,.cs-book:focus-visible{transform:translateY(-8px);box-shadow:6px 14px 18px #00000055;outline:none}
+.cs-spine{position:absolute;left:0;top:0;bottom:0;width:9px;border-radius:3px 0 0 3px;background:#00000038}
+.cs-lang{align-self:flex-start;font-size:10.5px;font-weight:700;letter-spacing:.3px;background:#e9c46a;color:#3b2a10;border-radius:999px;padding:1px 8px}
+.cs-title{font-weight:700;font-size:13.5px;line-height:1.28;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
+.cs-title:lang(bn){font-size:14px;line-height:1.38}
+.cs-flag{position:absolute;top:14px;right:-6px;font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:6px;color:#fff;background:#4a2c10}
+.cs-empty{color:#fbe9c4;text-align:center;padding:30px 10px 34px;font-weight:600;font-size:14.5px}
+@media (max-width:560px){.cs-row{grid-template-columns:repeat(2,1fr);padding:0 6px}.cs-shelf{padding:8px 6px 0}}
+@media (prefers-reduced-motion:reduce){.cs-book{transition:none}}
+`;
+function CourseShelf({ bag, label, onRead }) {
+  /* ইংরেজি আর বাংলা সংস্করণ আলাদা করে প্রতিটি নিজের ক্রমে (id) সাজিয়ে পাশাপাশি বসানো:
+     প্রথম ইংরেজি বই, প্রথম বাংলা বই, … — একই বইয়ের দুই সংস্করণ একই রঙে */
+  const byId = (a, b) => (Number(a.id) || 0) - (Number(b.id) || 0);
+  const enB = bag.books.filter((x) => !isBanglaText(x.name)).sort(byId);
+  const bnB = bag.books.filter((x) => isBanglaText(x.name)).sort(byId);
+  const books = [];
+  for (let i = 0; i < Math.max(enB.length, bnB.length); i++) {
+    if (enB[i]) books.push({ b: enB[i], k: i });
+    if (bnB[i]) books.push({ b: bnB[i], k: i });
+  }
+  return (
+    <section className="cs-wrap" style={{ "--cs": bag.color }} aria-label={`${bag.name} bookshelf`}>
+      <div className="cs-head">
+        <span className="cs-ico" aria-hidden="true">
+          <Ico e="📚" size={21} style={{ verticalAlign: 0 }} />
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <b>{bag.name}</b>
+          <small>
+            {books.length} {books.length === 1 ? "book" : "books"} on the shelf · tap a book to read it
+          </small>
+        </div>
+      </div>
+      <div className="cs-shelf">
+        {!books.length ? (
+          <div className="cs-empty">
+            <Ico e="📚" /> No books on this shelf yet — they will be added soon.
+          </div>
+        ) : (
+          <div className="cs-row">
+            {books.map(({ b, k }) => {
+              const [c1, c2] = SHELF_COVERS[k % SHELF_COVERS.length];
+              const name = label(b);
+              const bn = isBanglaText(b.name);
+              return (
+                <button
+                  key={b.id}
+                  className="cs-book"
+                  title={name}
+                  onClick={() => onRead(b)}
+                  style={{ "--c1": c1, "--c2": c2 }}
+                >
+                  <span className="cs-spine" />
+                  <span className="cs-lang">{bn ? "বাংলা" : "English"}</span>
+                  <span className="cs-title" lang={bn ? "bn" : "en"}>
+                    {iqraSplitName(name).title}
+                  </span>
+                  {b.staff_only ? (
+                    <span className="cs-flag">TEACHERS</span>
+                  ) : (
+                    !b.file?.data && <span className="cs-flag">NO FILE</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -19786,6 +19902,7 @@ function AcademicBooksView({ db, setDb, user, courses }) {
       name: c.name,
       color: bagColorOf(c),
       books: all.filter((b) => (c.books || []).includes(b.id)),
+      shelf: isAdultCourse(c), // বড়দের কোর্স: ব্যাগ নয়, বইয়ের তাক
     }));
   if (isAdm(user)) {
     const loose = all.filter((b) => !myIds.has(b.id));
@@ -20102,8 +20219,12 @@ function AcademicBooksView({ db, setDb, user, courses }) {
       title={T("Academic Books", "Academic Books")}
       sub={
         isAdm(user)
-          ? "Every course is a school bag — open a bag to see its books. Add, rename and place books in courses from the Book list."
-          : "Your school bags — one for each course you study. Tap a bag to open it, then tap a book to read."
+          ? "Every children's course is a school bag; the adult course sits on a bookshelf. Add, rename and place books in courses from the Book list."
+          : bags.length && bags.every((b) => b.shelf)
+            ? "Your course bookshelf — tap a book to read it."
+            : bags.some((b) => b.shelf)
+              ? "Your school bags and bookshelf — tap a bag to open it, or a book on the shelf to read it."
+              : "Your school bags — one for each course you study. Tap a bag to open it, then tap a book to read."
       }
       action={
         isDir(user) && (
@@ -20146,7 +20267,7 @@ function AcademicBooksView({ db, setDb, user, courses }) {
       {isAdm(user) && !booksLoading && (
         <div className="tqa-seg" role="tablist" aria-label="Academic books view" style={{ marginBottom: 14 }}>
           <button role="tab" aria-selected={tab === "bags"} className={tab === "bags" ? "on" : ""} onClick={() => setTab("bags")}>
-            {withIcons("🎒 School bags")} <span style={{ opacity: 0.7 }}>{bags.length}</span>
+            {withIcons(bags.some((b) => b.shelf) ? "🎒 Bags & shelves" : "🎒 School bags")} <span style={{ opacity: 0.7 }}>{bags.length}</span>
           </button>
           <button role="tab" aria-selected={tab === "list"} className={tab === "list" ? "on" : ""} onClick={() => setTab("list")}>
             {withIcons("📋 Book list")} <span style={{ opacity: 0.7 }}>{all.length}</span>
