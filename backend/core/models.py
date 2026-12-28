@@ -1029,6 +1029,10 @@ class LectureDeck(models.Model):
     note = models.TextField("শিক্ষার্থীর নোট", blank=True, default="")
     # Lecture Plan-এ এই লেকচারের টপিক না থাকলে স্লাইড শেষে এই তালিকা থেকে টিক দেওয়া হয় (প্রতি লাইনে একটি)
     topics = models.TextField("স্লাইডের টপিক", blank=True, default="")
+    # স্লাইডের ভাষা — একই লেকচারে বাংলা ও ইংরেজি দুটো স্লাইড থাকতে পারে (যেমন মহিলাদের কোর্স);
+    # উস্তাদ ও শিক্ষার্থী প্লেয়ারে "বাংলা | English" বদলাতে পারেন
+    lang = models.CharField("স্লাইডের ভাষা", max_length=2, default="en",
+                            choices=[("en", "English"), ("bn", "বাংলা")])
 
     class Meta:
         ordering = ["course", "no", "id"]

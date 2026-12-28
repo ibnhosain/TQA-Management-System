@@ -59,7 +59,7 @@ class LectureDeckViewSet(viewsets.ViewSet):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def _row(self, d, full=False):
-        r = {"id": d.id, "course": d.course_id, "no": d.no, "audience": d.audience, "title": d.title,
+        r = {"id": d.id, "course": d.course_id, "no": d.no, "audience": d.audience, "lang": d.lang, "title": d.title,
              "filename": d.filename, "size": d.size, "uploaded_at": d.uploaded_at}
         if full:
             r.update(note=d.note, topics=d.topics)
@@ -96,8 +96,9 @@ class LectureDeckViewSet(viewsets.ViewSet):
             return Response({"error": "Please provide a course and lecture number"}, status=400)
         title = (request.data.get("title") or "").strip()[:200]
         audience = "student" if request.data.get("audience") == "student" else "teacher"
+        lang = "bn" if request.data.get("lang") == "bn" else "en"
         d, _ = LectureDeck.objects.update_or_create(
-            course=course, no=no, audience=audience,
+            course=course, no=no, audience=audience, lang=lang,
             defaults={"title": title, "filename": f.name[:255], "size": len(blob), "data": blob, "uploaded_by": request.user})
         return Response(self._row(d, full=True), status=201)
 
@@ -157,10 +158,17 @@ class LectureDeckViewSet(viewsets.ViewSet):
             aud = "teacher"
         else:
             return Response({"error": "Permission denied"}, status=403)
-        d = LectureDeck.objects.defer("data").filter(course_id=course_id, no=no, audience=aud).first()
+        qs = LectureDeck.objects.defer("data").filter(course_id=course_id, no=no, audience=aud)
+        # চাওয়া ভাষার স্লাইড; না থাকলে যেটা আছে (প্রথমে বসানোটা)। langs = এই লেকচারে কোন কোন ভাষা আছে
+        lang = request.query_params.get("lang")
+        d = (qs.filter(lang=lang).first() if lang else None) or qs.first()
         if not d:
             return Response({"error": f"No slides yet for Lecture {no}"}, status=404)
-        return Response(self._row(d))
+        langs = []
+        for x in qs:
+            if x.lang not in langs:
+                langs.append(x.lang)
+        return Response({**self._row(d), "langs": langs})
 
     @action(detail=True, methods=["get", "post"])
     def cover(self, request, pk=None):

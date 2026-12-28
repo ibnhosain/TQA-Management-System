@@ -1,0 +1,117 @@
+"""মহিলাদের কোর্স (0112): ১০৮ ক্লাসের Lesson Plan, ক্লাস ১–৫-এর বাংলা ও ইংরেজি স্লাইড, আর স্লাইডের ভাষা বাছাই।"""
+import importlib
+import io
+import zipfile
+
+from django.apps import apps as django_apps
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from core.models import Course, CourseSyllabusSheet, LectureDeck, LectureTopic, LessonSection, User
+
+mig = importlib.import_module("core.migrations.0112_adult_women_plan_and_classes_1_to_5")
+
+
+def _women():
+    return Course.objects.get(name="Adult Quran Course (Women)")
+
+
+def _mk(name, role):
+    return User.objects.create_user(username=name, password="x12345678", role=role, name_bn=name)
+
+
+class WomenPlan(TestCase):
+
+    def test_108_classes_with_four_parts_each(self):
+        c = _women()
+        secs = LessonSection.objects.filter(course=c, is_trial=False).order_by("order")
+        self.assertEqual(secs.count(), 108)
+        self.assertEqual((secs.first().name, secs.last().name), ("Lecture 1", "Lecture 108"))
+        first = list(LectureTopic.objects.filter(section=secs.first()).order_by("order").values_list("text", flat=True))
+        self.assertEqual([t.split(" — ")[0] for t in first], ["কায়দা", "দুআ", "সালাত", "মাসআলা"])
+        self.assertIn("২৯ হরফ", first[0])
+        sheet = CourseSyllabusSheet.objects.get(course=c)
+        self.assertEqual((len(sheet.headers), len(sheet.rows)), (5, 108))
+
+    def test_running_again_adds_nothing_and_keeps_the_directors_plan(self):
+        c = _women()
+        LectureTopic.objects.filter(section__course=c).first().delete()
+        mig.forwards(django_apps, None)
+        mig.forwards(django_apps, None)
+        self.assertEqual(LessonSection.objects.filter(course=c, is_trial=False).count(), 108)
+        self.assertEqual(LectureTopic.objects.filter(section__course=c).count(), 108 * 4 - 1)
+        self.assertEqual(LectureDeck.objects.filter(course=c).count(), 20)
+
+    def test_other_courses_get_nothing(self):
+        for c in Course.objects.exclude(name="Adult Quran Course (Women)").filter(name__icontains="adult"):
+            self.assertFalse(LectureDeck.objects.filter(course=c).exists())
+            self.assertFalse(LessonSection.objects.filter(course=c).exists())
+
+
+class WomenSlides(TestCase):
+
+    def test_classes_1_to_5_in_bangla_and_english_for_teacher_and_student(self):
+        c = _women()
+        got = set(LectureDeck.objects.filter(course=c).values_list("no", "audience", "lang"))
+        want = {(n, a, l) for n in range(1, 6) for a in ("teacher", "student") for l in ("bn", "en")}
+        self.assertEqual(got, want)
+
+    def test_teacher_slides_keep_their_animations(self):
+        for d in LectureDeck.objects.filter(course=_women()):
+            z = zipfile.ZipFile(io.BytesIO(bytes(d.data)))
+            slides = [n for n in z.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")]
+            animated = sum(1 for n in slides if b"<p:timing" in z.read(n))
+            if d.audience == "teacher":
+                self.assertEqual(animated, len(slides), d.filename)
+            secs = z.read("ppt/presentation.xml").decode("utf-8")
+            self.assertIn("কায়দা" if d.lang == "bn" else "Qaida", secs, d.filename)
+
+
+class SlideLanguage(TestCase):
+    """একই লেকচারে বাংলা ও ইংরেজি: চাওয়া ভাষা খোলে, না চাইলে প্রথমটা; langs দিয়ে বোতাম দেখায়।"""
+
+    def setUp(self):
+        self.t, self.s = _mk("tw", "teacher"), _mk("sw", "student")
+        self.c = _women()
+        self.c.teacher = self.t
+        self.c.save()
+        self.c.students.add(self.s)
+        self.a = APIClient()
+
+    def _find(self, user, extra=""):
+        self.a.force_authenticate(user)
+        return self.a.get(f"/api/decks/find/?course={self.c.id}&no=1{extra}")
+
+    def test_bangla_opens_first_and_english_on_request(self):
+        r = self._find(self.t).json()
+        self.assertEqual((r["lang"], r["audience"], r["langs"]), ("bn", "teacher", ["bn", "en"]))
+        self.assertEqual(self._find(self.t, "&lang=en").json()["lang"], "en")
+        self.assertEqual(self._find(self.t, "&lang=xx").json()["lang"], "bn")
+
+    def test_student_gets_her_practice_slides_in_her_language(self):
+        r = self._find(self.s, "&lang=en").json()
+        self.assertEqual((r["lang"], r["audience"]), ("en", "student"))
+
+    def test_one_language_only_still_opens(self):
+        LectureDeck.objects.filter(course=self.c, no=2, lang="bn").delete()
+        self.a.force_authenticate(self.t)
+        r = self.a.get(f"/api/decks/find/?course={self.c.id}&no=2&lang=bn").json()
+        self.assertEqual((r["lang"], r["langs"]), ("en", ["en"]))
+
+    def test_uploading_bangla_does_not_replace_english(self):
+        boss = _mk("boss", "director")
+        self.a.force_authenticate(boss)
+        f = SimpleUploadedFile("x.pptx", b"PK-new", content_type="application/octet-stream")
+        r = self.a.post("/api/decks/", {"course": self.c.id, "no": 1, "lang": "bn", "file": f}, format="multipart")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(LectureDeck.objects.filter(course=self.c, no=1, audience="teacher").count(), 2)
+        self.assertEqual(bytes(LectureDeck.objects.get(course=self.c, no=1, audience="teacher", lang="bn").data), b"PK-new")
+        self.assertNotEqual(bytes(LectureDeck.objects.get(course=self.c, no=1, audience="teacher", lang="en").data), b"PK-new")
+
+    def test_old_courses_stay_english(self):
+        easy = Course.objects.create(name="Some Course", teacher=self.t)
+        d = LectureDeck.objects.create(course=easy, no=1, data=b"PK")
+        self.assertEqual(d.lang, "en")
+        r = self._find(self.t).json()  # মহিলাদের কোর্সে প্রভাব নেই
+        self.assertEqual(r["course"], self.c.id)

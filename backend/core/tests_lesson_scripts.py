@@ -2007,6 +2007,8 @@ class TheKawtharLessonLands(TestCase):
                                  LessonSection)
         self.Lesson, self.LectureTopic = Lesson, LectureTopic
         self.c = Course.objects.create(name="Easy Noorani Qaida", teacher=None)
+        # migration-এ বসানো অন্য কোর্সের পরিকল্পনা (যেমন মহিলাদের কোর্সের "সূরা কাওসার") এই পরীক্ষার বাইরে
+        LectureTopic.objects.exclude(lecture__course=self.c).delete()
         lec = Lecture.objects.create(course=self.c, no=1, title="Q")
         self.qirat = LessonSection.objects.create(course=self.c,
                                                   name="Quran/Qirat", order=0)
@@ -2142,6 +2144,8 @@ class MissingLessonsGetFilledIn(TestCase):
         from core.sample_lessons import create_sample
         self.Lesson, self.LectureTopic = Lesson, LectureTopic
         self.c = Course.objects.create(name="Easy Noorani Qaida", teacher=None)
+        # migration-এ বসানো অন্য কোর্সের পরিকল্পনা (যেমন মহিলাদের কোর্সের "সূরা কাওসার") এই পরীক্ষার বাইরে
+        LectureTopic.objects.exclude(lecture__course=self.c).delete()
         lec = Lecture.objects.create(course=self.c, no=1, title="Q")
         qirat = LessonSection.objects.create(course=self.c,
                                              name="Quran/Qirat", order=0)
@@ -2605,6 +2609,8 @@ class TheFalaqLessonLands(TestCase):
                                  LessonSection)
         self.Lesson = Lesson
         self.c = Course.objects.create(name="Easy Noorani Qaida", teacher=None)
+        # migration-এ বসানো অন্য কোর্সের পরিকল্পনা (যেমন মহিলাদের কোর্সের "সূরা কাওসার") এই পরীক্ষার বাইরে
+        LectureTopic.objects.exclude(lecture__course=self.c).delete()
         lec = Lecture.objects.create(course=self.c, no=1, title="Q")
         sec = LessonSection.objects.create(course=self.c,
                                            name="Memorized Surah", order=1)

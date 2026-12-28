@@ -5968,7 +5968,9 @@ function LecturePlan({ db, courses, user, refresh }) {
   const DECK_PART = { "Easy Noorani Qaida": "Qaida", "My First Surahs": "Surah", "Duas & Manners": "Duas & Manners",
                       "My Salah Duas": "Salah Duas", "Arabic Writing": "Writing",
                       // Noorani Qaida Course (৭–১২)
-                      "Noorani Qaida": "Qaida", "My Surahs": "Surah", "Tajweed": "Tajweed" };
+                      "Noorani Qaida": "Qaida", "My Surahs": "Surah", "Tajweed": "Tajweed",
+                      // মহিলাদের কোর্স (Adult Quran Course (Women)) — বাংলা ও ইংরেজি দুই স্লাইডেই একই অংশ
+                      "কায়দা": "Qaida", "দুআ": "Duas", "সালাত": "Salah", "মাসআলা": "Masail" };
   const partOf = (tp) => DECK_PART[(tp.text || "").split(" — ")[0].trim()];
   const [play, setPlay] = useState(null);   // { no, part, topicId }
   const playLecture = (sec, tp) => {

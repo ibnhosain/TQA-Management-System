@@ -6,14 +6,26 @@ import DeckPlayer from "./DeckPlayer.jsx";
 import { userIsIdle } from "../activity";
 import CoverPanel from "./CoverPanel.jsx";
 
+/* স্লাইডের ভাষা — একই লেকচারে বাংলা ও ইংরেজি থাকলে (যেমন মহিলাদের কোর্স) শেষবার যেটা বাছা হয়েছিল সেটাই খোলে */
+const LANG_KEY = "tqa-deck-lang";
+const savedLang = () => { try { return localStorage.getItem(LANG_KEY) || ""; } catch { return ""; } };
+const LANG_NAME = { bn: "বাংলা", en: "English" };
+
 export default function PlanPlayer({ course, no, part, topicId, student, forStudent, onClose }) {
   const [play, setPlay] = useState(null);
   const [err, setErr] = useState("");
+  const [lang, setLang] = useState(savedLang);
+  const pickLang = (l) => {
+    if (l === play?.deck?.lang) return;
+    try { localStorage.setItem(LANG_KEY, l); } catch { /* প্রাইভেট উইন্ডো: শুধু এবারের জন্য */ }
+    setPlay(null);
+    setLang(l);
+  };
   useEffect(() => {
     let live = true;
     (async () => {
       try {
-        const d = await deckApi.find(course, no, forStudent);
+        const d = await deckApi.find(course, no, forStudent, lang);
         const buffer = await fetchBinary(`/decks/${d.id}/`);
         let auto = true;
         try { auto = (await settingsApi.get()).flags.auto_cover_panel !== false; } catch { /* ডিফল্ট চালু */ }
@@ -21,7 +33,7 @@ export default function PlanPlayer({ course, no, part, topicId, student, forStud
       } catch (e) { if (live) setErr(e?.data?.error || e?.message || "Could not open the slides"); }
     })();
     return () => { live = false; };
-  }, [course, no]);
+  }, [course, no, lang]);
   // উস্তাদ/এডমিন স্লাইড চালালে সময় রাখা (এডমিন অনুমোদনের আগে দেখেন) — প্রতি ৩০ সেকেন্ডে ও বন্ধ করলে
   const playRef = useRef({ id: null, t0: 0 });
   const tick = () => { const p = playRef.current; if (p.id) deckPlayApi.playTick(p.id, Math.round((Date.now() - p.t0) / 1000)).catch(() => {}); };
@@ -45,7 +57,19 @@ export default function PlanPlayer({ course, no, part, topicId, student, forStud
       </div>
     );
   return (
-    <DeckPlayer buffer={play.buffer} part={part} autoFinish={play.auto} floating={!student} title={`Lecture ${no}${part?.label ? " · " + part.label : ""}${student ? " · My Practice" : ""}`} onClose={close}
+    <DeckPlayer key={play.deck.id} buffer={play.buffer} part={part} autoFinish={play.auto} floating={!student}
+      extra={(play.deck.langs || []).length > 1 && (
+        <span role="group" aria-label="Slide language" style={{ display: "inline-flex", border: "1px solid rgba(255,255,255,.25)", borderRadius: 999, overflow: "hidden", flexShrink: 0 }}>
+          {play.deck.langs.map((l) => (
+            <button key={l} onClick={() => pickLang(l)} aria-pressed={l === play.deck.lang}
+              style={{ border: "none", padding: "6px 12px", cursor: "pointer", font: "inherit", fontSize: 13.5, fontWeight: 700,
+                color: l === play.deck.lang ? "#0d1f16" : "#fff", background: l === play.deck.lang ? "#e9c46a" : "rgba(255,255,255,.08)" }}>
+              {LANG_NAME[l] || l}
+            </button>
+          ))}
+        </span>
+      )}
+      title={`Lecture ${no}${part?.label ? " · " + part.label : ""}${student ? " · My Practice" : ""}`} onClose={close}
       finish={student ? undefined : (back) => <CoverPanel deck={play.deck} preselect={topicId} onBack={back} onDone={close} />} />
   );
 }

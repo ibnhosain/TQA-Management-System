@@ -139,7 +139,7 @@ class EasyQaidaPlanSeedTests(TestCase):
         self.assertEqual(SyllabusItem.objects.filter(course=c).count(), 0)
         secs = LessonSection.objects.filter(course=c, is_trial=False)
         self.assertEqual(secs.count(), 67)
-        self.assertEqual(LectureTopic.objects.filter(section__name="Lecture 1").count(), 5)
+        self.assertEqual(LectureTopic.objects.filter(section__course=c, section__name="Lecture 1").count(), 5)
         self.assertEqual(len(CourseSyllabusSheet.objects.get(course=c).rows), 67)
 
 

@@ -152,9 +152,13 @@ function Item({ it, s, anim, hidden, tz }) {
   return <div style={box}>{shapeEl}<Text tx={it.text} s={s} tz={tz} /></div>;
 }
 
+/* বাংলা স্লাইডের PowerPoint section-এর নাম → টপিকের চাবি (ইংরেজি স্লাইডের নামের মতো),
+   যাতে একই টপিক দুই ভাষার স্লাইডেই নিজের অংশ খোলে */
+const SECTION_ALIAS = { "শুরু": "Start", "কায়দা": "Qaida", "দুআ": "Duas", "সালাত": "Salah", "মাসআলা": "Masail", "শেষ": "Closing" };
+
 function rangeOf(deck, part) {
   const all = [0, deck.slides.length];
-  const secs = deck.sections || [];
+  const secs = (deck.sections || []).map((s) => ({ ...s, name: SECTION_ALIAS[s.name] || s.name }));
   if (!part?.key) return all;
   const me = secs.find((s) => s.name === part.key);
   if (!me) return all;
@@ -177,7 +181,7 @@ function Stage({ deck, slide, state, scale, shadow = true, tz = 1 }) {
   );
 }
 
-export default function DeckPlayer({ buffer, title, onClose, finish, part, autoFinish = true, floating = false }) {
+export default function DeckPlayer({ buffer, title, onClose, finish, part, autoFinish = true, floating = false, extra = null }) {
   const [done, setDone] = useState(false);   // শেষ স্লাইডের পর — কভার-টিকের প্যানেল নিজে থেকে আসে
   const [deck, setDeck] = useState(null);
   const [err, setErr] = useState("");
@@ -309,6 +313,7 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
       {/* ফোনে বোতাম না ধরলে সারিটা পাশে টেনে সরানো যায় */}
       <div className="dk-bar" style={{ height: barH, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", color: "#fff" }}>
         <b style={{ flex: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{title}</b>
+        {extra}
         {deck && <span style={{ opacity: 0.8, fontSize: 14 }}>{n - from + 1} / {to - from}</span>}
         <button style={btn} onClick={prev}>‹</button>
         <button style={btn} onClick={next}>›</button>

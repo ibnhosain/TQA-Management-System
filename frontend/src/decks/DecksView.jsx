@@ -15,6 +15,7 @@ export default function DecksView({ user, courses }) {
   const [play, setPlay] = useState(null);           // { buffer, title }
   const [no, setNo] = useState(1);
   const [title, setTitle] = useState("");
+  const [lang, setLang] = useState("en");           // আপলোডের স্লাইডের ভাষা
   const fileRef = useRef(null);
   const [edit, setEdit] = useState(null);           // { id, no, note, topics }
 
@@ -35,7 +36,7 @@ export default function DecksView({ user, courses }) {
     if (!f.name.toLowerCase().endsWith(".pptx")) { setBusy("Please choose a .pptx file."); return; }
     setBusy("Uploading…");
     try {
-      await api.uploadDeck(Number(course), Number(no) || 1, title, f);
+      await api.uploadDeck(Number(course), Number(no) || 1, title, f, lang);
       setTitle(""); setBusy("✅ Uploaded");
       await load();
     } catch (e) { setBusy("Could not upload — " + (e?.data?.error || e?.message || "")); }
@@ -69,10 +70,14 @@ export default function DecksView({ user, courses }) {
         <div style={{ background: "#fff", border: "1px solid #DCE9E0", borderRadius: 14, padding: 14, marginBottom: 16, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <b>Upload a PowerPoint (.pptx)</b>
           <label>Lecture <input type="number" min="1" value={no} onChange={(e) => setNo(e.target.value)} style={{ ...btn, width: 80, padding: "6px 8px" }} /></label>
+          <select aria-label="Slide language" value={lang} onChange={(e) => setLang(e.target.value)} style={{ ...btn, padding: "6px 8px" }}>
+            <option value="en">English</option>
+            <option value="bn">বাংলা</option>
+          </select>
           <input placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} style={{ ...btn, flex: 1, minWidth: 180, cursor: "text" }} />
           <input ref={fileRef} type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" style={{ display: "none" }} onChange={(e) => upload(e.target.files?.[0])} />
           <button style={go} onClick={() => fileRef.current?.click()}><Ico e="⬆" /> Choose .pptx</button>
-          <span style={{ fontSize: 12, color: "#5B6B62", width: "100%" }}>Same lecture number again = the old slides are replaced.</span>
+          <span style={{ fontSize: 12, color: "#5B6B62", width: "100%" }}>Same lecture number and language again = the old slides are replaced. A lecture can have both বাংলা and English slides.</span>
         </div>
       )}
       {busy && <div style={{ marginBottom: 10, color: "#123F28" }}>{busy}</div>}
@@ -82,7 +87,14 @@ export default function DecksView({ user, courses }) {
           <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 12, background: "#fff", border: "1px solid #DCE9E0", borderRadius: 14, padding: "12px 14px" }}>
             <div style={{ width: 54, height: 54, borderRadius: 12, background: "#EEF6F0", display: "grid", placeItems: "center", fontWeight: 800, color: "#1A5C3A", fontSize: 20 }}>{d.no}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 700 }}>Lecture {d.no}{d.title ? ` · ${d.title}` : ""}</div>
+              <div style={{ fontWeight: 700 }}>Lecture {d.no}{d.title ? ` · ${d.title}` : ""}
+                {decks.some((x) => x.lang === "bn") && (
+                  <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 700, padding: "2px 8px", borderRadius: 999, verticalAlign: "middle",
+                    background: d.lang === "bn" ? "#FDF3DC" : "#EEF6F0", color: d.lang === "bn" ? "#8A5A00" : "#1A5C3A" }}>
+                    {d.lang === "bn" ? "বাংলা" : "English"}{d.audience === "student" ? " · Student" : ""}
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: 12, color: "#5B6B62" }}>{d.filename} · {(d.size / 1048576).toFixed(1)} MB</div>
             </div>
             <button style={go} onClick={() => open(d)}>▶ Play</button>

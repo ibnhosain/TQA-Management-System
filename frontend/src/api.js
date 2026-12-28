@@ -416,9 +416,9 @@ export const api = {
   },
   // ── লেকচারের স্লাইড (.pptx) — অ্যাপের ভেতরেই চলে ──
   decks: (courseId) => request(`/decks/?course=${courseId}`),
-  uploadDeck: (courseId, no, title, file) => {
+  uploadDeck: (courseId, no, title, file, lang = "en") => {
     const fd = new FormData();
-    fd.append("course", courseId); fd.append("no", no); fd.append("title", title || ""); fd.append("file", file);
+    fd.append("course", courseId); fd.append("no", no); fd.append("title", title || ""); fd.append("lang", lang); fd.append("file", file);
     return request("/decks/", { method: "POST", body: fd, isForm: true, timeoutMs: 180000 });
   },
   deleteDeck: (id) => request(`/decks/${id}/`, { method: "DELETE" }),
@@ -650,7 +650,8 @@ export const deckApi = {
   cover: (id) => request(`/decks/${id}/cover/`),
   saveCover: (id, body) => request(`/decks/${id}/cover/`, { method: "POST", body }),
   notes: () => request("/decks/notes/"),
-  find: (course, no, student) => request(`/decks/find/?course=${course}&no=${no}${student ? `&student=${student}` : ""}`),   // Lesson Plan-এ টপিকে ক্লিক (উস্তাদ: কার জন্য — তালা তার কভার ধরে)
+  // lang: "bn" | "en" — একই লেকচারে দুই ভাষার স্লাইড থাকলে কোনটা; উত্তরে langs = কোন কোন ভাষা আছে
+  find: (course, no, student, lang) => request(`/decks/find/?course=${course}&no=${no}${student ? `&student=${student}` : ""}${lang ? `&lang=${lang}` : ""}`),   // Lesson Plan-এ টপিকে ক্লিক (উস্তাদ: কার জন্য — তালা তার কভার ধরে)
 };
 
 /* পরিচালকের Settings — চালু/বন্ধ বোতাম আর কোর্সপ্রতি অনুমোদিত লেকচার */
