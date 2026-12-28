@@ -4,8 +4,9 @@
 - পুরুষদের কোর্স আগের "Adult Quran Course" নামেই থাকে। ওয়েবসাইটের ভর্তি-ফর্ম এই নাম পাঠায়,
   আর ভর্তি গ্রহণের সময় কোর্স মেলে হুবহু নামে। বই ১–৪, মিলে ৮টি। ৫ নম্বর বই
   ("Masail for Sisters" / "বোনদের মাসআলা") শুধু মহিলাদের।
-- লিংক: একাডেমির Drive-এর নতুন "Adult Quran Course" ফোল্ডার (1MQTaQu9YiNit0xLbfPyvvWHQnM665X0j)।
-  প্রতিটি কোর্স খোলে নিজের ফোল্ডারের কপি: মহিলাদের কোর্স/PDF, পুরুষদের কোর্স/PDF।
+- লিংক: একাডেমির Drive-এর "Adult Quran Course" ফোল্ডারের দুই "PDF" ফোল্ডার (লিংকে সবাই দেখতে পারে)।
+  প্রতিটি কোর্স খোলে নিজের ফোল্ডারের কপি: মহিলাদের 16sCKp4xH9t-v9RTCKrmxzQgjY1wrUMtT,
+  পুরুষদের 1fZFb2z1K4air7Vge2xNfgC4axN6VnpBE। (প্রথম আপলোডের ফাইল Private ছিল; সেগুলো বদলে এগুলো।)
 - 0108-এর ১০টি বই (একই ক্রমে) মহিলাদের কোর্সে যায়। পুরুষদের কোর্সের জন্য একই নামে ৮টি
   নতুন বই হয়। তাই দুই তাকেই বই বইয়ের ক্রমে বসে (তাক সাজায় id ধরে)।
 - কোর্সে নিজে যোগ করা অন্য বই সরে না। আবার চালালে কিছু দ্বিগুণ হয় না।
@@ -16,16 +17,16 @@ MEN = "Adult Quran Course"
 WOMEN = "Adult Quran Course (Women)"
 D = "https://drive.google.com/file/d/{}/view?usp=sharing"
 BOOKS = [  # (বইয়ের নাম, পুরুষদের কোর্সের ফাইল, মহিলাদের কোর্সের ফাইল); None = সেই কোর্সে নেই
-    ("Noorani Qaida for Adults", "1AQVycuC_XJrJSVyPI1MEl5LuwI_JWp6H", "19evpRiRTbEeuCTAIj3hrSug4ITgjDUWV"),
-    ("বড়দের নূরানী কায়দা", "1i67bnRq7zZIZX8Qp2bumtDpRwj8D_bt7", "1d4VSqYsVxmw8U5K3MUzquXpu5iVp2Hb2"),
-    ("Daily Duas and Good Manners for Adults", "18kfmIWi3E6rPKNNhbEHosgb-e0Vvplb7", "18LbQrPhcHIuLnNBdb8kYQp1ME2OfRUY6"),
-    ("বড়দের দৈনন্দিন আমলী দুআ ও আদব", "13xx_Wk9a7UbK5Dim4fm-XU9y9SjWf3ME", "155tU8rR8x38iU_9z_gb8T3jWs-JWKKAe"),
-    ("Salah: All Its Duas and the 60 Rulings", "1dzSzWaB7DQesgQz09oysJjLUtKuX81i_", "1u0A6l6b1NHLQzEL9woBF92z_YlKO0_lk"),
-    ("সালাত: সব দুআ ও দুই রাকাতের ৬০ মাসআলা", "1eT2ON7_rOwPVtOg2imnss7h4LP5wiFkU", "1JXfqPXGKTAOZ8QIrH7H1tpUujCD2bYoO"),
-    ("The Essential Masail: Purity and Worship", "1JnP540CLta2Mog4jHBBTRAJEoTAAoPCT", "1O6raNojEc93taEm1UCVh0oSOLrcpb3tL"),
-    ("জরুরি মাসআলা: পবিত্রতা ও ইবাদত", "1pmGmbb4_8XK_-FiLXXGKMlcX1hGDNUvX", "17RFIog-bZkzXvZzyLkggH_ZVuUMVsDBI"),
-    ("Masail for Sisters: Purity, Worship and Family", None, "1qKQjBkFJTh2PgsFavFpiLf_0Y9PB6qn3"),
-    ("বোনদের মাসআলা: পবিত্রতা, ইবাদত ও পরিবার", None, "1EIphzdY30KaTGHejEamgpABNz7X4utV9"),
+    ("Noorani Qaida for Adults", "1L42KbBvwPmO71SGt0VM2zhl4Y2xiMCyQ", "1z93tFzhMgrbv2bj18YXZUXkKsXScdG82"),
+    ("বড়দের নূরানী কায়দা", "1DXzRe82gp2c4Mi0aVWGR4SWHkIlvmxla", "14rBtOjVDnnDwsjnUZshWOJogDk1ljaVW"),
+    ("Daily Duas and Good Manners for Adults", "1neAO3Vw7jHaJPBF4CtY6AeefO_OjS6iY", "1kX2GgrHeH5UDGkGPQVo8g2TDjLxvtLbZ"),
+    ("বড়দের দৈনন্দিন আমলী দুআ ও আদব", "1Z0WXRE3ypOB8elu2GDBNWgV7jHEJGnqo", "1URtaiWaTbDJ39NVjcVQHtU7AT8caEPor"),
+    ("Salah: All Its Duas and the 60 Rulings", "16pLmk2-SZWMbXk3gxwYi-39kKRUx6PM6", "1UKnhyLwhXthyc0KvbhfB37rAK5GCsF7X"),
+    ("সালাত: সব দুআ ও দুই রাকাতের ৬০ মাসআলা", "1C_g1ndsACXjomaxUp6ckh68cEGi6LG2X", "1zZwkzIy3QVwuABMowfXEVcyCBlp-vRAk"),
+    ("The Essential Masail: Purity and Worship", "15KPOTOQ7RS2PKpycY6xj9mIxvH4ZfMbq", "1pqXib6Gj6PtXrorbLaX8EBf4DC3VfTIt"),
+    ("জরুরি মাসআলা: পবিত্রতা ও ইবাদত", "1Gv7bLa122YlBviB_4TdIM-nyEZuERqEB", "1Noc-o_yLvLszxlELzSuYbbMsBG_4iPg-"),
+    ("Masail for Sisters: Purity, Worship and Family", None, "1ydgmlwd_F1IlBQnnORugXxYkqRaCBUTx"),
+    ("বোনদের মাসআলা: পবিত্রতা, ইবাদত ও পরিবার", None, "1wAJSc2z7RFrvMIMzINxR6OkW-eYs6rLL"),
 ]
 
 
