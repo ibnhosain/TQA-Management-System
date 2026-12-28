@@ -14,6 +14,17 @@
     {
       "source": "/salah-learn",
       "destination": "/index.html"
+    },
+    {
+      "source": "/gdrive/:id([\\w-]{10,})",
+      "missing": [
+        {
+          "type": "header",
+          "key": "sec-fetch-site",
+          "value": "cross-site"
+        }
+      ],
+      "destination": "https://drive.usercontent.google.com/download?id=:id&export=download&confirm=t"
     }
   ]
 }

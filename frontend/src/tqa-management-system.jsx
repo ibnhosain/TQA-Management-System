@@ -2017,6 +2017,82 @@ const loginMessage = ({ role = "student", name, to, id, password, intro }) => {
   ].join("\n");
 };
 
+/* নতুন অ্যাকাউন্ট খোলা বা পাসওয়ার্ড বদলানোর পরপরই লগইন পাঠানোর পপআপ।
+   info = loginMessage-এর ঘর + phone (যাকে পাঠাবেন) + isNew।
+   ফোন থাকলে এক ক্লিকে WhatsApp (বার্তা লেখা অবস্থায়), না থাকলে কপি। */
+function LoginReadyModal({ info, onClose }) {
+  const [copied, setCopied] = useState(false);
+  if (!info) return null;
+  const text = loginMessage(info);
+  const phone = String(info.phone || "").replace(/\D/g, "");
+  const canWa = phone.length >= 8;
+  const who = info.to && info.to !== info.name ? info.to : info.name;
+  const copy = () =>
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject())
+      .then(() => setCopied(true))
+      .catch(() => notice("Could not copy — select the message and copy it by hand."));
+  return (
+    <Modal
+      title={info.isNew ? `${info.name} is added — send the login` : `Password changed — send ${info.name} the new login`}
+      onClose={onClose}
+    >
+      <div style={{ fontSize: 13, color: C.muted, marginBottom: 10, lineHeight: 1.5 }}>
+        {canWa
+          ? `One tap opens WhatsApp to ${who} (+${phone}) with this message ready — just press Send.`
+          : "No WhatsApp number is saved — copy the message and send it yourself."}
+      </div>
+      <pre
+        style={{
+          margin: 0,
+          whiteSpace: "pre-wrap",
+          wordBreak: "break-word",
+          fontFamily: "inherit",
+          fontSize: 13,
+          lineHeight: 1.55,
+          color: C.text,
+          background: "#f7faf8",
+          border: `1px solid ${C.line}`,
+          borderRadius: 12,
+          padding: "12px 14px",
+        }}
+      >
+        {text}
+      </pre>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 14 }}>
+        <Btn kind="ghost" onClick={onClose}>
+          Later
+        </Btn>
+        <Btn kind="soft" onClick={copy}>
+          <Ico e="📋" size={15} style={{ verticalAlign: 0 }} /> {copied ? "Copied" : "Copy"}
+        </Btn>
+        {canWa && (
+          <a
+            href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setTimeout(onClose, 0)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              padding: "10px 17px",
+              borderRadius: 10,
+              background: "#25D366",
+              color: "#fff",
+              fontSize: 14,
+              fontWeight: 700,
+              textDecoration: "none",
+              boxShadow: "0 1px 2px rgba(16,34,24,.12)",
+            }}
+          >
+            <Ico e="💬" size={15} style={{ verticalAlign: 0 }} /> Send on WhatsApp
+          </a>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 function Login({ onLogin }) {
   const roleOf = (k) => LOGIN_ROLES.find((x) => x.key === k);
   /* ওয়েবসাইটের login.html থেকে ?role=admin দিয়ে এলে সরাসরি ফর্মে */
@@ -9915,6 +9991,15 @@ const IQRA_CSS = `
 .iqra-book:active{transform:translateY(-5px) scale(.97)}
 .iqra-book[disabled]{cursor:not-allowed}
 .iqra-book.nolink{filter:grayscale(.6);opacity:.75}
+/* খোলা বই — সোনালি মলাট, লাল ফিতা, কোন পাতায় আছেন (তাকের CourseShelf-এর মতো) */
+.iqra-book.opened{--c1:#f8dc7e!important;--c2:#d6a324!important;--fg:#3b2a10!important;box-shadow:3px 4px 0 #00000035,inset 0 0 0 3px #fff6d5aa}
+.iqra-book.opened .iqra-btitle{-webkit-line-clamp:3}
+.iqra-ribbon{position:absolute;top:-3px;right:34px;width:13px;height:30px;background:#c0392b;
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%);box-shadow:0 2px 0 #0000003a}
+.iqra-prog{margin-top:auto;font-size:10.5px;font-weight:700;display:flex;flex-direction:column;gap:3px;color:#3b2a10}
+.iqra-prog i{display:block;height:4px;border-radius:99px;background:#0000002b;overflow:hidden}
+.iqra-prog i b{display:block;height:100%;background:#3b2a10}
+.iqra-book.opened .iqra-age{margin-top:0}
 .iqra-spine{position:absolute;left:0;top:0;bottom:0;width:10px;border-radius:4px 0 0 4px;background:#00000033}
 .iqra-emoji{font-size:30px;line-height:1;filter:drop-shadow(0 2px 0 #00000028)}
 .iqra-btitle{font-weight:700;font-size:13.5px;line-height:1.22;display:-webkit-box;-webkit-line-clamp:5;
@@ -10023,14 +10108,424 @@ function useBackClose(onClose) {
   }, []);
 }
 
+/* 🔖 কোন বই খোলা হয়েছে আর কোন পাতায় থামা — মালিকের নির্দেশ (২০২৬-১২-২৭): "সেলফের
+   কোন বই খোলা হয়েছে তার কালার ভিন্ন হবে, পরের বার খুললে সেখান থেকেই আসবে"।
+   এই ডিভাইসেই রাখা (localStorage), প্রত্যেক ব্যবহারকারীর আলাদা — ডেটাবেস ছোঁয় না।
+   চাবি = Drive ফাইলের id (না পেলে পুরো লিংক), তাই একই বই Library, ব্যাগ বা তাক
+   যেখান থেকেই খোলা হোক, একই পাতা থেকে চলে। */
+const BOOK_PROGRESS_KEY = "tqa-book-progress";
+const bookUid = () => {
+  try {
+    const t = localStorage.getItem("tqa_access") || "";
+    const b = t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return String(JSON.parse(atob(b)).user_id ?? "");
+  } catch {
+    return "";
+  }
+};
+const bookKeyOf = (link) => {
+  const u = String(link || "");
+  const m = u.match(/\/d\/([\w-]{10,})/) || u.match(/[?&]id=([\w-]{10,})/);
+  return m ? m[1] : u;
+};
+const readAllBookProgress = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(BOOK_PROGRESS_KEY) || "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+};
+const readBookProgress = () => readAllBookProgress()[bookUid()] || {};
+const saveBookProgress = (link, data) => {
+  const key = bookKeyOf(link);
+  if (!key) return;
+  try {
+    const all = readAllBookProgress();
+    const uid = bookUid();
+    const mine = all[uid] || {};
+    mine[key] = { ...(mine[key] || {}), ...data, at: Date.now() };
+    all[uid] = mine;
+    localStorage.setItem(BOOK_PROGRESS_KEY, JSON.stringify(all));
+  } catch {
+    /* সংরক্ষণ না হলেও পড়া থামবে না */
+  }
+  window.dispatchEvent(new Event("tqa-book-progress"));
+};
+/* তাকগুলো এটা দিয়ে জানে কোন বই খোলা হয়েছে — পড়া চলার সময়েও হালনাগাদ হয় */
+function useBookProgress() {
+  const [p, setP] = useState(readBookProgress);
+  useEffect(() => {
+    const on = () => setP(readBookProgress());
+    window.addEventListener("tqa-book-progress", on);
+    window.addEventListener("storage", on);
+    return () => {
+      window.removeEventListener("tqa-book-progress", on);
+      window.removeEventListener("storage", on);
+    };
+  }, []);
+  return p;
+}
+const lastReadKey = (prog) => {
+  let best = null;
+  for (const [k, v] of Object.entries(prog)) if (!best || (v?.at || 0) > (prog[best]?.at || 0)) best = k;
+  return best;
+};
+/* মলাটে পড়ার অবস্থা — "Page 12 / 64" আর ছোট দাগ, শেষ হলে "Finished" */
+function BookProgressChip({ prog, cls }) {
+  if (!prog) return null;
+  const pct = prog.total ? Math.round((Math.min(prog.page || 1, prog.total) / prog.total) * 100) : 0;
+  return (
+    <span className={cls}>
+      {prog.done ? "Finished" : prog.total ? `Page ${prog.page || 1} / ${prog.total}` : "Opened"}
+      {prog.total > 0 && (
+        <i>
+          <b style={{ width: `${prog.done ? 100 : pct}%` }} />
+        </i>
+      )}
+    </span>
+  );
+}
+
+/* Drive-এর বইয়ের ফাইল অ্যাপের নিজের ঠিকানা দিয়ে আনা: /gdrive/<id>। Vercel সেটা
+   drive.usercontent.google.com থেকে এনে দেয় (vercel.json-এর rewrite)। তাই বই অ্যাপ
+   নিজেই পাতা পাতা আঁকে আর জানে কোন পাতায় আছেন।
+   ⚠️ সরাসরি Google থেকে আনা যায় না: ব্রাউজার অন্য সাইটের অনুরোধে "Sec-Fetch-Site:
+   cross-site" পাঠায়, আর Google তখন 403 দেয়। rewrite-ও অন্য সাইটের অনুরোধ নেয় না।
+   ফোল্ডার, Google Docs বা অন্য লিংক আগের মতো Drive-এর দর্শকে। */
+const pdfDirectUrl = (link) => {
+  const u = String(link || "");
+  if (!/drive\.google\.com/.test(u) || /\/folders\//.test(u)) return null;
+  const m = u.match(/\/file\/d\/([\w-]{10,})/) || u.match(/[?&]id=([\w-]{10,})/);
+  return m ? `/gdrive/${m[1]}` : null;
+};
+/* বইয়ের ফাইল একবার আনলে ৩ দিন ফোনেই থাকে — পরের বার সাথে সাথে খোলে, নেট লাগে না।
+   Drive-এ বই বদলালে ৩ দিনের মধ্যে নতুনটা আসে। */
+const BOOK_CACHE = "tqa-books-v1";
+const BOOK_CACHE_MS = 3 * 864e5;
+async function loadBookBytes(url, onPct, signal) {
+  let cache = null;
+  try {
+    cache = await caches.open(BOOK_CACHE);
+    const hit = await cache.match(url);
+    if (hit && Date.now() - Number(hit.headers.get("x-tqa-at") || 0) < BOOK_CACHE_MS)
+      return new Uint8Array(await hit.arrayBuffer());
+  } catch {
+    cache = null;
+  }
+  const res = await fetch(url, { credentials: "omit", signal });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const total = Number(res.headers.get("content-length")) || 0;
+  let buf;
+  if (res.body && total) {
+    const rd = res.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      onPct(Math.min(99, Math.round((got * 100) / total)));
+    }
+    buf = new Uint8Array(got);
+    let o = 0;
+    for (const x of parts) {
+      buf.set(x, o);
+      o += x.length;
+    }
+  } else buf = new Uint8Array(await res.arrayBuffer());
+  // সত্যিই PDF কিনা ("%PDF" প্রথম ১ KB-র মধ্যে) — নইলে Drive-এর কোনো HTML পাতা এসেছে
+  let isPdf = false;
+  for (let i = 0; i < Math.min(1024, buf.length - 3); i++)
+    if (buf[i] === 0x25 && buf[i + 1] === 0x50 && buf[i + 2] === 0x44 && buf[i + 3] === 0x46) {
+      isPdf = true;
+      break;
+    }
+  if (!isPdf) throw new Error("not a PDF");
+  if (cache)
+    try {
+      await cache.put(
+        url,
+        new Response(buf.slice(0), { headers: { "content-type": "application/pdf", "x-tqa-at": String(Date.now()) } }),
+      );
+    } catch {
+      /* জায়গা না থাকলে শুধু রাখা হলো না */
+    }
+  return buf;
+}
+
+const PDFR_CSS = `
+.pr-box{position:absolute;inset:0;overflow:auto;background:#e9e4d8;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.pr-pages{margin:0 auto;padding:12px 12px 48px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.pr-page{position:relative;width:100%;background:#fff;border-radius:6px;box-shadow:0 2px 10px #0000002e;overflow:hidden;
+  display:grid;place-items:center}
+.pr-page img{display:block;width:100%;height:100%;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;pointer-events:none}
+.pr-num{font-weight:700;color:#cfc5ae;font-size:30px}
+.pr-tools{margin-left:auto;display:flex;align-items:center;gap:6px;flex:0 0 auto;color:#fff}
+.pr-count{font-weight:700;font-size:14px;background:#ffffff26;border-radius:999px;padding:5px 11px;white-space:nowrap}
+.pr-tools button{width:34px;height:34px;border:none;border-radius:999px;background:#ffffff2e;color:#fff;font:inherit;font-size:20px;
+  font-weight:700;cursor:pointer;line-height:1;display:grid;place-items:center}
+.pr-tools button:disabled{opacity:.4;cursor:default}
+.pr-toast{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:10px;
+  background:#1f2a24;color:#fff;border-radius:999px;padding:7px 7px 7px 16px;font-weight:600;font-size:14px;
+  box-shadow:0 8px 22px #00000055;white-space:nowrap;max-width:calc(100% - 20px);animation:tqaFade .2s ease-out}
+.pr-toast button{border:none;border-radius:999px;background:#ffd54f;color:#4a2c10;font:inherit;font-weight:700;font-size:13px;
+  padding:6px 12px;cursor:pointer}
+.pr-toast button.x{background:transparent;color:#fff;padding:6px 9px;font-size:16px}
+@media (max-width:480px){.pr-tools button{display:none}.iqra-back{padding:8px 12px;font-size:14px}.pr-toast{font-size:13px}}
+`;
+
+/* 📄 বইয়ের পাতাগুলো অ্যাপ নিজে আঁকে (pdf.js), উপর থেকে নিচে স্ক্রল। কেবল পর্দার কাছের
+   পাতাগুলো আঁকা হয়, ছবি করে রাখা হয় (JPEG) — ১০০ পাতার বইয়েও ফোন ভারী হয় না।
+   কোন পাতায় আছেন সেটা saveBookProgress-এ যায়; পরের বার সেখান থেকেই খোলে।
+   আনতে বা খুলতে না পারলে onFail → আগের Drive দর্শক। */
+function PdfPages({ url, link, zoom, onPage, onFail }) {
+  const box = useRef(null);
+  const pageEls = useRef([]);
+  const urls = useRef({});
+  const queue = useRef([]);
+  const busy = useRef(false);
+  const drawn = useRef(new Set());
+  const raf = useRef(0);
+  const failRef = useRef(onFail);
+  failRef.current = onFail;
+  const pageRef = useRef(onPage);
+  pageRef.current = onPage;
+  const [doc, setDoc] = useState(null);
+  const [sizes, setSizes] = useState([]);
+  const [imgs, setImgs] = useState({});
+  const [pct, setPct] = useState(0);
+  const [cur, setCur] = useState(1);
+  const curRef = useRef(1);
+  curRef.current = cur;
+  const [resumed, setResumed] = useState(0);
+  const total = doc ? doc.numPages : 0;
+
+  useEffect(() => {
+    let alive = true;
+    let d = null;
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    (async () => {
+      try {
+        const bytes = await loadBookBytes(url, (x) => alive && setPct(x), ctl?.signal);
+        const pdfjs = await import("pdfjs-dist");
+        const worker = await import("pdfjs-dist/build/pdf.worker.mjs?url");
+        pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+        d = await pdfjs.getDocument({ data: bytes, isEvalSupported: false }).promise;
+        if (!alive) return;
+        const v = (await d.getPage(1)).getViewport({ scale: 1 });
+        if (!alive) return;
+        setSizes(Array(d.numPages).fill(v.height / v.width));
+        setDoc(d);
+      } catch {
+        if (alive) failRef.current();
+      }
+    })();
+    return () => {
+      alive = false;
+      ctl?.abort();
+      try {
+        d?.destroy();
+      } catch {
+        /* উপেক্ষা */
+      }
+      Object.values(urls.current).forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [url]);
+
+  // এক এক করে পাতা আঁকা — এখনকার পাতার সবচেয়ে কাছেরটা আগে
+  const pump = async () => {
+    if (busy.current || !doc) return;
+    busy.current = true;
+    while (queue.current.length) {
+      queue.current.sort((a, b) => Math.abs(a - curRef.current) - Math.abs(b - curRef.current));
+      const n = queue.current.shift();
+      if (drawn.current.has(n)) continue;
+      drawn.current.add(n);
+      try {
+        const page = await doc.getPage(n);
+        const v1 = page.getViewport({ scale: 1 });
+        const base = Math.min((box.current?.clientWidth || 360) - 24, 820);
+        const vp = page.getViewport({ scale: Math.min(1800, Math.round(base * 2)) / v1.width });
+        const c = document.createElement("canvas");
+        c.width = Math.round(vp.width);
+        c.height = Math.round(vp.height);
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.88));
+        c.width = c.height = 0;
+        page.cleanup();
+        if (!blob || !box.current) continue;
+        const u = URL.createObjectURL(blob);
+        urls.current[n] = u;
+        setImgs((m) => ({ ...m, [n]: u }));
+        const r = v1.height / v1.width;
+        setSizes((sz) => (Math.abs(sz[n - 1] - r) < 0.001 ? sz : sz.map((x, i) => (i === n - 1 ? r : x))));
+      } catch {
+        drawn.current.delete(n);
+        break; // বই বন্ধ হয়ে গেছে
+      }
+    }
+    busy.current = false;
+  };
+
+  // পর্দার কাছে এলে পাতাটা আঁকার সারিতে
+  useEffect(() => {
+    if (!doc || !box.current || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (ents) => {
+        for (const e of ents) {
+          const n = +e.target.dataset.n;
+          if (e.isIntersecting && !drawn.current.has(n) && !queue.current.includes(n)) queue.current.push(n);
+        }
+        pump();
+      },
+      { root: box.current, rootMargin: "1600px 0px" },
+    );
+    pageEls.current.forEach((el) => el && io.observe(el));
+    return () => io.disconnect();
+  }, [doc]);
+
+  const goTo = (n, smooth) => {
+    const el = pageEls.current[n - 1];
+    if (el && box.current) box.current.scrollTo({ top: el.offsetTop - 10, behavior: smooth ? "smooth" : "auto" });
+  };
+
+  // খোলার সময় আগের পাতায় ফেরা
+  React.useLayoutEffect(() => {
+    if (!doc) return;
+    const saved = readBookProgress()[bookKeyOf(link)];
+    const n = saved && saved.page > 1 && saved.page <= doc.numPages ? saved.page : 1;
+    if (n > 1) {
+      goTo(n);
+      setCur(n);
+      setResumed(n);
+    }
+  }, [doc]);
+
+  useEffect(() => {
+    if (!resumed) return;
+    const t = setTimeout(() => setResumed(0), 7000);
+    return () => clearTimeout(t);
+  }, [resumed]);
+
+  // কোন পাতায় আছেন — বারে দেখানো, আর একটু থেমে সংরক্ষণ
+  useEffect(() => {
+    if (!doc) return;
+    pageRef.current({ cur, total });
+    const t = setTimeout(() => saveBookProgress(link, { page: cur, total, ...(cur >= total ? { done: true } : {}) }), 350);
+    return () => clearTimeout(t);
+  }, [cur, doc]);
+
+  // জুম বদলালে একই পাতা পর্দায় থাকে
+  React.useLayoutEffect(() => {
+    if (doc) goTo(curRef.current);
+  }, [zoom]);
+
+  // কীবোর্ড: → / PageDown পরের পাতা, ← / PageUp আগের পাতা
+  useEffect(() => {
+    if (!total) return;
+    const onKey = (e) => {
+      if (e.key === "ArrowRight" || e.key === "PageDown") {
+        e.preventDefault();
+        goTo(Math.min(total, curRef.current + 1), true);
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        goTo(Math.max(1, curRef.current - 1), true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [total]);
+
+  const onScroll = () => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      const b = box.current;
+      const els = pageEls.current;
+      if (!b || !total) return;
+      const y = b.scrollTop + b.clientHeight * 0.35;
+      let lo = 0;
+      let hi = total - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (els[mid] && els[mid].offsetTop <= y) lo = mid;
+        else hi = mid - 1;
+      }
+      if (lo + 1 !== curRef.current) setCur(lo + 1);
+    });
+  };
+
+  if (!doc)
+    return (
+      <div className="iqra-reader-wait">
+        <b>
+          <Ico e="📖" />
+        </b>
+        Opening your book…{pct > 0 ? ` ${pct}%` : ""}
+      </div>
+    );
+  return (
+    <>
+      <div className="pr-box" ref={box} onScroll={onScroll}>
+        <div className="pr-pages" style={{ width: `calc(min(100%, 820px) * ${zoom})` }}>
+          {sizes.map((r, i) => (
+            <div
+              key={i}
+              className="pr-page"
+              data-n={i + 1}
+              ref={(el) => (pageEls.current[i] = el)}
+              style={{ aspectRatio: `1 / ${r}` }}
+            >
+              {imgs[i + 1] ? (
+                <img src={imgs[i + 1]} alt={`Page ${i + 1}`} draggable={false} />
+              ) : (
+                <span className="pr-num">{i + 1}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+      {resumed > 1 && (
+        <div className="pr-toast" role="status">
+          Continuing from page {resumed}
+          <button
+            onClick={() => {
+              goTo(1);
+              setResumed(0);
+            }}
+          >
+            Start from page 1
+          </button>
+          <button className="x" aria-label="Close" onClick={() => setResumed(0)}>
+            ×
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function BookReader({ book, emoji, onClose }) {
   const [loaded, setLoaded] = useState(false);
   useBackClose(onClose);
   const { src, drive } = iqraReaderSrc(book.link);
   const { title } = iqraSplitName(book.name);
+  const direct = pdfDirectUrl(book.link);
+  const [mode, setMode] = useState(direct ? "pdf" : "frame");
+  const [info, setInfo] = useState(null);
+  const [zoom, setZoom] = useState(1);
+  // খোলা হলো — তাকে বইটার রং বদলায় (পাতা জানা গেলে পরে যোগ হয়)
+  useEffect(() => {
+    saveBookProgress(book.link, {});
+  }, []);
   return createPortal(
     <div className="iqra-reader" role="dialog" aria-modal="true" aria-label={title}>
-      <style>{IQRA_CSS}</style>
+      <style>{IQRA_CSS + PDFR_CSS}</style>
       <div className="iqra-reader-bar">
         <button className="iqra-back" onClick={onClose}>
           ← Back to shelves
@@ -10038,22 +10533,49 @@ function BookReader({ book, emoji, onClose }) {
         <div className="iqra-reader-title">
           <Ico e={emoji} /> {title}
         </div>
-      </div>
-      <div className="iqra-reader-page">
-        {!loaded && (
-          <div className="iqra-reader-wait">
-            <b><Ico e="📖" /></b>
-            Opening your book…
+        {mode === "pdf" && info && (
+          <div className="pr-tools">
+            <span className="pr-count" aria-label={`Page ${info.cur} of ${info.total}`}>
+              {info.cur} / {info.total}
+            </span>
+            <button
+              aria-label="Zoom out"
+              disabled={zoom <= 1}
+              onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))}
+            >
+              −
+            </button>
+            <button
+              aria-label="Zoom in"
+              disabled={zoom >= 2}
+              onClick={() => setZoom((z) => Math.min(2, +(z + 0.25).toFixed(2)))}
+            >
+              +
+            </button>
           </div>
         )}
-        <iframe
-          src={src}
-          title={title}
-          allow="autoplay; fullscreen"
-          onLoad={() => setLoaded(true)}
-          style={{ opacity: loaded ? 1 : 0 }}
-        />
-        {drive && <div className="iqra-reader-shield" aria-hidden="true" />}
+      </div>
+      <div className="iqra-reader-page">
+        {mode === "pdf" ? (
+          <PdfPages url={direct} link={book.link} zoom={zoom} onPage={setInfo} onFail={() => setMode("frame")} />
+        ) : (
+          <>
+            {!loaded && (
+              <div className="iqra-reader-wait">
+                <b><Ico e="📖" /></b>
+                Opening your book…
+              </div>
+            )}
+            <iframe
+              src={src}
+              title={title}
+              allow="autoplay; fullscreen"
+              onLoad={() => setLoaded(true)}
+              style={{ opacity: loaded ? 1 : 0 }}
+            />
+            {drive && <div className="iqra-reader-shield" aria-hidden="true" />}
+          </>
+        )}
       </div>
     </div>,
     document.body,
@@ -10325,10 +10847,24 @@ const SHELF_CSS = `
 .cs-title:lang(bn){font-size:14px;line-height:1.38}
 .cs-flag{position:absolute;top:14px;right:-6px;font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:6px;color:#fff;background:#4a2c10}
 .cs-empty{color:#fbe9c4;text-align:center;padding:30px 10px 34px;font-weight:600;font-size:14.5px}
+/* খোলা বই — সোনালি মলাট, লাল ফিতা, কোন পাতায় আছেন */
+.cs-book.opened{--c1:#f8dc7e!important;--c2:#d6a324!important;color:#3b2a10;box-shadow:3px 4px 0 #00000040,inset 0 0 0 3px #fff6d5aa}
+.cs-book.opened::before,.cs-book.opened::after{background:#7a4f10}
+.cs-book.opened .cs-lang{background:#3b2a10;color:#f8dc7e}
+.cs-book.opened .cs-title{-webkit-line-clamp:4}
+.cs-book.opened .cs-spine{background:#00000026}
+.cs-ribbon{position:absolute;top:-3px;right:12px;width:13px;height:30px;background:#c0392b;
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%);box-shadow:0 2px 0 #0000003a}
+.cs-prog{margin-top:auto;font-size:10.5px;font-weight:700;display:flex;flex-direction:column;gap:3px;color:#3b2a10}
+.cs-prog i{display:block;height:4px;border-radius:99px;background:#0000002b;overflow:hidden}
+.cs-prog i b{display:block;height:100%;background:#3b2a10}
+.cs-book .cs-flag.last{background:#c0392b;right:auto;left:14px;top:-8px}
 @media (max-width:560px){.cs-row{grid-template-columns:repeat(2,1fr);padding:0 6px}.cs-shelf{padding:8px 6px 0}}
 @media (prefers-reduced-motion:reduce){.cs-book{transition:none}}
 `;
 function CourseShelf({ bag, label, onRead }) {
+  const prog = useBookProgress();
+  const lastKey = lastReadKey(prog);
   /* ইংরেজি আর বাংলা সংস্করণ আলাদা করে প্রতিটি নিজের ক্রমে (id) সাজিয়ে পাশাপাশি বসানো:
      প্রথম ইংরেজি বই, প্রথম বাংলা বই, … — একই বইয়ের দুই সংস্করণ একই রঙে */
   const byId = (a, b) => (Number(a.id) || 0) - (Number(b.id) || 0);
@@ -10363,19 +10899,24 @@ function CourseShelf({ bag, label, onRead }) {
               const [c1, c2] = SHELF_COVERS[k % SHELF_COVERS.length];
               const name = label(b);
               const bn = isBanglaText(b.name);
+              const key = b.file?.data ? bookKeyOf(b.file.data) : "";
+              const pr = key ? prog[key] : null;
               return (
                 <button
                   key={b.id}
-                  className="cs-book"
-                  title={name}
+                  className={"cs-book" + (pr ? " opened" : "")}
+                  title={pr ? `${name} — ${pr.done ? "finished" : pr.total ? `page ${pr.page || 1} of ${pr.total}` : "opened"}` : name}
                   onClick={() => onRead(b)}
                   style={{ "--c1": c1, "--c2": c2 }}
                 >
                   <span className="cs-spine" />
+                  {pr && <span className="cs-ribbon" aria-hidden="true" />}
+                  {pr && key === lastKey && <span className="cs-flag last">LAST READ</span>}
                   <span className="cs-lang">{bn ? "বাংলা" : "English"}</span>
                   <span className="cs-title" lang={bn ? "bn" : "en"}>
                     {iqraSplitName(name).title}
                   </span>
+                  <BookProgressChip prog={pr} cls="cs-prog" />
                   {b.staff_only ? (
                     <span className="cs-flag">TEACHERS</span>
                   ) : (
@@ -10404,6 +10945,7 @@ const iqraRecentRead = () => {
 };
 
 function LibraryView({ user }) {
+  const prog = useBookProgress(); // কোন বই খোলা হয়েছে, কোন পাতায়
   const [recent, setRecent] = useState(iqraRecentRead);
   const [books, setBooks] = useState(null); // null = লোড হচ্ছে
   const [failed, setFailed] = useState(false);
@@ -10826,11 +11368,12 @@ function LibraryView({ user }) {
                       const h = iqraHash(b.name);
                       const [c1, c2, fg] = IQRA_COVERS[h % IQRA_COVERS.length];
                       const { title, age } = iqraSplitName(b.name);
+                      const pr = b.link ? prog[bookKeyOf(b.link)] : null;
                       return (
                         <button
                           key={b.id}
-                          className={"iqra-book" + (b.link ? "" : " nolink")}
-                          title={b.link ? b.name : `${b.name} — no link yet`}
+                          className={"iqra-book" + (b.link ? "" : " nolink") + (pr ? " opened" : "")}
+                          title={b.link ? (pr ? `${b.name} — ${pr.done ? "finished" : pr.total ? `page ${pr.page || 1} of ${pr.total}` : "opened"}` : b.name) : `${b.name} — no link yet`}
                           lang="en"
                           onClick={() => open(b)}
                           disabled={!b.link && !canManage}
@@ -10846,8 +11389,10 @@ function LibraryView({ user }) {
                           <span className="iqra-emoji">
                             <Ico e={IQRA_SHELF[b.shelf].emoji} size={30} strokeWidth={2.2} style={{ verticalAlign: 0 }} />
                           </span>
+                          {pr && <span className="iqra-ribbon" aria-hidden="true" />}
                           <span className="iqra-btitle">{title}</span>
                           {age && <span className="iqra-age">{age}</span>}
+                          <BookProgressChip prog={pr} cls="iqra-prog" />
                           {!b.link ? (
                             <span className="iqra-flag warn">NO LINK</span>
                           ) : (
@@ -16827,6 +17372,7 @@ function StudentLocalClock({ s }) {
 function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
   const [detail, setDetail] = useState(null);
   const [edit, setEdit] = usePersistedState("stu_edit", null); // {id?} — null=বন্ধ, {}=নতুন
+  const [loginReady, setLoginReady] = useState(null); // সেভের পর লগইন পাঠানোর পপআপ
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -17065,6 +17611,18 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
       }
       await loadStudents(); // ব্যাকএন্ড থেকে নতুন তালিকা
       setEdit(null);
+      // নতুন শিক্ষার্থী, বা পাসওয়ার্ড বদলেছে → তখনই লগইন পাঠানোর সুযোগ
+      const realPass = edit.pass && edit.pass !== "••••";
+      if (realPass && (!edit.id || (edit.origPass !== undefined && edit.pass !== edit.origPass)))
+        setLoginReady({
+          role: "student",
+          name: edit.name,
+          to: edit.guardian || edit.name,
+          id: edit.user,
+          password: edit.pass,
+          phone: joinPhone(edit.phoneIso, edit.phone),
+          isNew: !edit.id,
+        });
       if (courseMoved && edit.id)
         notice(
           "✔ Course changed. Remember — in the class routine, the student's" +
@@ -17176,6 +17734,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
       days: s.days || [],
       user: s.user,
       pass: s.pass,
+      origPass: s.pass, // পাসওয়ার্ড বদলালে লগইন পাঠানোর পপআপ দেখাতে
       studentId: s.studentId || "",
       // ⚠️ আগে এ দুটো ভরাই হতো না, তাই এডিট খুললে ঘর
       // দুটো খালি দেখাত — মনে হতো কোর্স/উস্তাদ বসানোই নেই
@@ -17718,6 +18277,7 @@ function AllStudentsView({ db, setDb, user, courses = [], refresh }) {
       )}
 
       {detail && studentDetail({ s: detail })}
+      <LoginReadyModal info={loginReady} onClose={() => setLoginReady(null)} />
       {edit && (
         <Modal title={edit.id ? `✏️ Edit — ${edit.name}` : "➕ New student"} onClose={() => setEdit(null)} wide>
           {grp(
@@ -27671,6 +28231,7 @@ function AllTeachersView({ user, courses = [] }) {
   const [search, setSearch] = useState("");
   const [sel, setSel] = useState(null); // ডিটেইল
   const [edit, setEdit] = useState(null); // এডিট ফর্ম
+  const [loginReady, setLoginReady] = useState(null); // সেভের পর লগইন পাঠানোর পপআপ
   const [saving, setSaving] = useState(false);
 
   const load = async () => {
@@ -27742,7 +28303,18 @@ function AllTeachersView({ user, courses = [] }) {
       await api.saveUser(payload, edit.id || undefined);
       await load();
       setEdit(null);
-      notice(`✔ ${edit.name} saved.`);
+      // নতুন উস্তাদ, বা পাসওয়ার্ড বদলেছে → তখনই লগইন পাঠানোর সুযোগ (কেবল পরিচালক পাসওয়ার্ড দেখেন)
+      if (isDir && edit.pass && (!edit.id || edit.pass !== edit.origPass))
+        setLoginReady({
+          role: "teacher",
+          name: edit.name,
+          to: edit.name,
+          id: edit.user,
+          password: edit.pass,
+          phone: edit.phone,
+          isNew: !edit.id,
+        });
+      else notice(`✔ ${edit.name} saved.`);
     } catch (e) {
       notice(e?.data?.detail || e?.data?.username?.[0] || e?.data?.error || e?.message || "Could not save");
     } finally {
@@ -28075,6 +28647,7 @@ function AllTeachersView({ user, courses = [] }) {
 
       {sel && detail(sel)}
 
+      <LoginReadyModal info={loginReady} onClose={() => setLoginReady(null)} />
       {edit && (
         <Modal title={edit.id ? `✏️ Edit — ${edit.name || "teacher"}` : "➕ New teacher"} onClose={() => setEdit(null)} wide>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
