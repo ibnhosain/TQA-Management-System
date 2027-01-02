@@ -1033,6 +1033,9 @@ class LectureDeck(models.Model):
     # উস্তাদ ও শিক্ষার্থী প্লেয়ারে "বাংলা | English" বদলাতে পারেন
     lang = models.CharField("স্লাইডের ভাষা", max_length=2, default="en",
                             choices=[("en", "English"), ("bn", "বাংলা")])
+    # Google Drive-এ এই স্লাইডের কপি (লিংকে সবাই খুলতে পারে)। থাকলে প্লেয়ার আগে Drive-এর ফাইল
+    # খোলে — Drive-এ একই ফাইল বদলালে অ্যাপে নতুনটা আসে; Drive না পেলে ওপরের data-র কপি চলে
+    link = models.CharField("Drive লিংক", max_length=500, blank=True, default="")
 
     class Meta:
         ordering = ["course", "no", "id"]

@@ -162,3 +162,51 @@ class BiggerPortions(TestCase):
         mig114.forwards(django_apps, None)
         self.assertEqual(LectureTopic.objects.filter(section__course=c).count(), 108 * 4)
         self.assertEqual(LectureDeck.objects.filter(course=c).count(), 20)
+
+
+mig116 = importlib.import_module("core.migrations.0116_adult_women_deck_drive_links")
+
+
+class DeckDriveLinks(TestCase):
+    """0116: মহিলাদের কোর্সের প্রতিটি স্লাইডে তার Drive কপির লিংক; পরিচালক লিংক বদলাতে পারেন।"""
+
+    def test_every_deck_has_its_own_drive_link(self):
+        decks = LectureDeck.objects.filter(course=_women())
+        self.assertEqual(decks.count(), 20)
+        links = [d.link for d in decks]
+        self.assertTrue(all(l.startswith("https://drive.google.com/file/d/") for l in links))
+        self.assertEqual(len(set(links)), 20)
+        want = {(n, a, l): f for n, a, l, f in mig116.LINKS}
+        for d in decks:
+            self.assertIn(want[(d.no, d.audience, d.lang)], d.link)
+
+    def test_reseeding_slides_keeps_the_link(self):
+        c = _women()
+        mig.forwards(django_apps, None)
+        self.assertEqual(LectureDeck.objects.filter(course=c).exclude(link="").count(), 20)
+
+    def test_the_link_comes_with_find_and_list(self):
+        t = _mk("tl", "teacher")
+        c = _women()
+        c.teacher = t
+        c.save()
+        a = APIClient()
+        a.force_authenticate(t)
+        r = a.get(f"/api/decks/find/?course={c.id}&no=1&lang=en").json()
+        want = {(n, au, l): f for n, au, l, f in mig116.LINKS}
+        self.assertIn(want[(1, "teacher", "en")], r["link"])
+        rows = a.get(f"/api/decks/?course={c.id}").json()
+        self.assertTrue(all(x["link"] for x in rows))
+
+    def test_director_sets_only_drive_file_links(self):
+        boss = _mk("bossl", "director")
+        d = LectureDeck.objects.filter(course=_women()).first()
+        a = APIClient()
+        a.force_authenticate(boss)
+        bad = a.patch(f"/api/decks/{d.id}/", {"link": "https://example.com/x.pptx"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        folder = a.patch(f"/api/decks/{d.id}/", {"link": "https://drive.google.com/drive/folders/11BZrdvxHxSxF__hikyTF2RQIIT7SL8qS"}, format="json")
+        self.assertEqual(folder.status_code, 400)
+        ok = a.patch(f"/api/decks/{d.id}/", {"link": "https://drive.google.com/file/d/1EDyiK370QBbRFPM2cAsYcq0jcz-kph7Z/view"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(a.patch(f"/api/decks/{d.id}/", {"link": ""}, format="json").json()["link"], "")

@@ -1,7 +1,8 @@
 /* Lesson Plan-এ টপিকে ক্লিক → সেদিনের লেকচারের স্লাইড। উস্তাদ/এডমিন/পরিচালক পান উস্তাদের স্লাইড (শেষে টপিক-টিক),
    শিক্ষার্থী পায় তার পড়া ও প্র্যাকটিসের স্লাইড। কোনো সফটওয়্যার লাগে না — অ্যাপের ভেতরেই চলে। */
 import { useEffect, useRef, useState } from "react";
-import { deckApi, deckPlayApi, fetchBinary, settingsApi } from "../api";
+import { deckApi, deckPlayApi, settingsApi } from "../api";
+import { deckBuffer } from "./deckSource";
 import DeckPlayer from "./DeckPlayer.jsx";
 import { userIsIdle } from "../activity";
 import CoverPanel from "./CoverPanel.jsx";
@@ -26,7 +27,7 @@ export default function PlanPlayer({ course, no, part, topicId, student, forStud
     (async () => {
       try {
         const d = await deckApi.find(course, no, forStudent, lang);
-        const buffer = await fetchBinary(`/decks/${d.id}/`);
+        const buffer = await deckBuffer(d); // Drive লিংক থাকলে Drive-এর কপি, নইলে অ্যাপের
         let auto = true;
         try { auto = (await settingsApi.get()).flags.auto_cover_panel !== false; } catch { /* ডিফল্ট চালু */ }
         if (live) setPlay({ deck: d, buffer, auto });

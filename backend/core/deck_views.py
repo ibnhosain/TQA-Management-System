@@ -8,6 +8,8 @@
 স্লাইড শেষ হলে উস্তাদ টপিক টিক দেন (cover) — Lecture Plan-এর টপিক হলে সেখানেও কভার বসে,
 আর শিক্ষার্থীর জন্য DeckTaught তৈরি হয়, যাতে সে নোট দেখতে পায়।
 """
+import re
+
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import viewsets
@@ -59,7 +61,7 @@ class LectureDeckViewSet(viewsets.ViewSet):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def _row(self, d, full=False):
-        r = {"id": d.id, "course": d.course_id, "no": d.no, "audience": d.audience, "lang": d.lang, "title": d.title,
+        r = {"id": d.id, "course": d.course_id, "no": d.no, "audience": d.audience, "lang": d.lang, "link": d.link, "title": d.title,
              "filename": d.filename, "size": d.size, "uploaded_at": d.uploaded_at}
         if full:
             r.update(note=d.note, topics=d.topics)
@@ -129,6 +131,12 @@ class LectureDeckViewSet(viewsets.ViewSet):
             if k in request.data:
                 setattr(d, k, str(request.data.get(k) or "").strip()[:cap])
                 fields.append(k)
+        if "link" in request.data:  # শুধু Google Drive-এর ফাইলের লিংক (ফোল্ডার নয়), অথবা খালি
+            link = str(request.data.get("link") or "").strip()[:500]
+            if link and not re.match(r"^https://(drive|docs)\.google\.com/.*(/d/|[?&]id=)[\w-]{10,}", link):
+                return Response({"error": "Please give a Google Drive file link"}, status=400)
+            d.link = link
+            fields.append("link")
         if fields:
             d.save(update_fields=fields)
         return Response(self._row(d, full=True))

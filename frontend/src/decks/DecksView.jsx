@@ -1,7 +1,8 @@
 /* লেকচারের স্লাইড — পরিচালক .pptx আপলোড করেন; পরিচালক ও এডমিন সব কোর্সে, উস্তাদ নিজের কোর্সে অ্যাপের ভেতরেই চালান।
    শিক্ষার্থী স্লাইড দেখে না। স্লাইড শেষে টপিক টিক (CoverPanel); পরিচালক শিক্ষার্থীর নোট লেখেন (✎ Note)। */
 import { useEffect, useRef, useState } from "react";
-import { api, deckApi, fetchBinary } from "../api";
+import { api, deckApi } from "../api";
+import { deckBuffer, driveIdOf } from "./deckSource";
 import CoverPanel from "./CoverPanel.jsx";
 import DeckPlayer from "./DeckPlayer.jsx";
 import { Ico } from "../icons";
@@ -44,11 +45,12 @@ export default function DecksView({ user, courses }) {
   };
   const open = async (d) => {
     setBusy("Opening…");
-    try { const b = await fetchBinary(`/decks/${d.id}/`); setPlay({ deck: d, buffer: b, title: `Lecture ${d.no}${d.title ? " · " + d.title : ""}` }); setBusy(""); }
+    try { const b = await deckBuffer(d); setPlay({ deck: d, buffer: b, title: `Lecture ${d.no}${d.title ? " · " + d.title : ""}` }); setBusy(""); }
     catch (e) { setBusy("Could not open — " + (e?.message || "")); }
   };
   const saveEdit = async () => {
-    try { await deckApi.edit(edit.id, { note: edit.note, topics: edit.topics }); setEdit(null); setBusy("✅ Saved"); await load(); }
+    if (edit.link.trim() && !driveIdOf(edit.link)) { setBusy("Please give a Google Drive file link (not a folder)."); return; }
+    try { await deckApi.edit(edit.id, { note: edit.note, topics: edit.topics, link: edit.link.trim() }); setEdit(null); setBusy("✅ Saved"); await load(); }
     catch (e) { setBusy("Could not save — " + (e?.data?.error || e?.message || "")); }
   };
   const remove = async (d) => {
@@ -98,7 +100,11 @@ export default function DecksView({ user, courses }) {
               <div style={{ fontSize: 12, color: "#5B6B62" }}>{d.filename} · {(d.size / 1048576).toFixed(1)} MB</div>
             </div>
             <button style={go} onClick={() => open(d)}>▶ Play</button>
-            {isDir && <button style={btn} onClick={() => setEdit({ id: d.id, no: d.no, note: d.note || "", topics: d.topics || "" })}><Ico e="✎" /> Note</button>}
+            {d.link && (
+              <a href={d.link} target="_blank" rel="noopener noreferrer" title="Open this slide file in Google Drive"
+                style={{ ...btn, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}><Ico e="🔗" /> Drive</a>
+            )}
+            {isDir && <button style={btn} onClick={() => setEdit({ id: d.id, no: d.no, note: d.note || "", topics: d.topics || "", link: d.link || "" })}><Ico e="✎" /> Note</button>}
             {isDir && <button style={btn} onClick={() => remove(d)}><Ico e="🗑" /></button>}
           </div>
         ))}
@@ -109,6 +115,10 @@ export default function DecksView({ user, courses }) {
             <h3 style={{ margin: "0 0 6px" }}>Lecture {edit.no} · Student note</h3>
             <div style={{ fontSize: 12, color: "#5B6B62", marginBottom: 6 }}>Students see this in Homework after the teacher finishes the slides.</div>
             <textarea value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} rows={14} style={{ width: "100%", boxSizing: "border-box", font: "inherit", padding: 10, borderRadius: 10, border: "1px solid #CFE0D5" }} />
+            <h3 style={{ margin: "12px 0 6px" }}>Google Drive link</h3>
+            <div style={{ fontSize: 12, color: "#5B6B62", marginBottom: 6 }}>The same .pptx in Google Drive (anyone with the link). When set, Play opens the Drive file, so a new version in Drive shows here without uploading again.</div>
+            <input value={edit.link} onChange={(e) => setEdit({ ...edit, link: e.target.value })} placeholder="https://drive.google.com/file/d/…"
+              style={{ width: "100%", boxSizing: "border-box", font: "inherit", padding: 10, borderRadius: 10, border: "1px solid #CFE0D5" }} />
             <h3 style={{ margin: "12px 0 6px" }}>Slide topics (one per line)</h3>
             <div style={{ fontSize: 12, color: "#5B6B62", marginBottom: 6 }}>Used for ticking at the end only when Lecture Plan has no topics for this lecture.</div>
             <textarea value={edit.topics} onChange={(e) => setEdit({ ...edit, topics: e.target.value })} rows={6} style={{ width: "100%", boxSizing: "border-box", font: "inherit", padding: 10, borderRadius: 10, border: "1px solid #CFE0D5" }} />
