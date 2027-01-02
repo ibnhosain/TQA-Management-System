@@ -115,3 +115,50 @@ class SlideLanguage(TestCase):
         self.assertEqual(d.lang, "en")
         r = self._find(self.t).json()  # মহিলাদের কোর্সে প্রভাব নেই
         self.assertEqual(r["course"], self.c.id)
+
+
+mig114 = importlib.import_module("core.migrations.0114_adult_women_bigger_portions")
+
+
+class BiggerPortions(TestCase):
+    """0114: নতুন পরিকল্পনা টপিক জায়গাতেই বসায় (টিক থাকে), স্লাইড নতুন ফাইলে বদলায়।"""
+
+    def test_topics_change_in_place_and_ticks_stay(self):
+        from core.models import TopicCoverage
+        c = _women()
+        s = _mk("sw2", "student")
+        c.students.add(s)
+        tp = LectureTopic.objects.filter(section__course=c, section__name="Lecture 1").order_by("order").get(order=1)
+        tp.text = "দুআ — পুরনো লেখা"
+        tp.save()
+        TopicCoverage.objects.create(topic=tp, student=s)
+        extra = LectureTopic.objects.create(lecture=tp.lecture, section=tp.section, text="পরিচালকের টপিক", order=9)
+        mig114.forwards(django_apps, None)
+        tp.refresh_from_db()
+        self.assertEqual(tp.text, "দুআ — অধ্যায় ১ · দুআর আদব (১/২)")
+        self.assertTrue(TopicCoverage.objects.filter(topic=tp, student=s).exists())
+        self.assertTrue(LectureTopic.objects.filter(pk=extra.pk).exists())
+        self.assertEqual(LessonSection.objects.filter(course=c, is_trial=False).count(), 108)
+
+    def test_the_plan_matches_the_new_json(self):
+        import json
+        plan = json.load(open(mig.PLAN, encoding="utf-8"))
+        c = _women()
+        for L in (plan["lectures"][0], plan["lectures"][57], plan["lectures"][107]):
+            got = list(LectureTopic.objects.filter(section__course=c, section__name=f"Lecture {L['no']}")
+                       .order_by("order").values_list("text", flat=True))
+            self.assertEqual(got, [t["text"] for t in L["topics"]])
+
+    def test_slides_are_the_new_files(self):
+        import os
+        for d in LectureDeck.objects.filter(course=_women()):
+            suffix = "-student" if d.audience == "student" else ""
+            path = os.path.join(mig.SEED, f"adult-women-class-{d.no:02d}-{d.lang}{suffix}.pptx")
+            self.assertEqual(bytes(d.data), open(path, "rb").read(), d.filename)
+
+    def test_running_again_changes_nothing(self):
+        c = _women()
+        mig114.forwards(django_apps, None)
+        mig114.forwards(django_apps, None)
+        self.assertEqual(LectureTopic.objects.filter(section__course=c).count(), 108 * 4)
+        self.assertEqual(LectureDeck.objects.filter(course=c).count(), 20)
