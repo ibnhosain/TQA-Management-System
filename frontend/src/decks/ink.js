@@ -17,7 +17,7 @@ export const INK_CSS = `
    আঙুলের পর্দায় (ট্যাব/ফোন) বোতাম বড় */
 @media (max-width:1560px){.ink-bar .ink-t .ink-l{display:none}.ink-bar .ink-t{padding:6px 9px!important}}
 @media (max-width:1080px){.ink-bar{flex-wrap:wrap;justify-content:center;row-gap:6px}.ink-bar .ink-sep{display:none}}
-@media (max-width:560px){.ink-bar .ink-a .ink-l{display:none}}
+@media (max-width:1100px){.ink-bar .ink-a .ink-l{display:none}}
 @media (pointer:coarse){.ink-bar .ink-t,.ink-bar .ink-s,.ink-bar .ink-a{min-height:40px;min-width:40px;justify-content:center}
   .ink-bar .ink-c{width:30px!important;height:30px!important}}
 `;

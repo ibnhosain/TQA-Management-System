@@ -2,7 +2,7 @@
    Entrance animations and slide transitions play as in PowerPoint (fade, pop, zoom, fly, bounce, spin, wipe, wheel, float). */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { PenLine, PictureInPicture2 } from "lucide-react";
+import { NotebookText, PenLine, PictureInPicture2, RotateCw } from "lucide-react";
 import { loadPptx } from "./pptx";
 import { Ico } from "../icons";
 import { InkLayer, InkToolbar } from "./Annotate.jsx";
@@ -41,6 +41,16 @@ const CSS = `
 .dk-bar::-webkit-scrollbar{display:none}
 .dk-bar>*{flex-shrink:0;white-space:nowrap}
 .dk-bar>b{flex-shrink:1;min-width:0}
+/* 📱 সব পর্দায় (পরিচালকের চাওয়া): ওপরের সারি জায়গা না পেলে দ্বিতীয় লাইনে যায় — কোনো বোতাম
+   পর্দার বাইরে লুকায় না। ছোট পর্দায় (ফোন, ট্যাব, ছোট ল্যাপটপ বা আড়াআড়ি ফোন) বোতামে শুধু
+   আইকন, সারির ‹ › লুকায় (স্লাইডের পাশের বড় তীর থাকে)। ভাসমান পর্দা শুধু কম্পিউটারে চলে —
+   আঙুলের যন্ত্রে বোতামটাই নেই। */
+.dk-top{flex-wrap:wrap;row-gap:6px;padding:6px 12px!important;min-height:52px;box-sizing:border-box}
+.dk-top>b{flex:1 1 120px;min-width:min(42%,240px)} /* শিরোনাম অন্তত এটুকু — বাকিরা পরের লাইনে যায় */
+@media (max-width:1100px),(max-height:500px){.dk-top .dk-l{display:none}.dk-top .dk-nav{display:none}
+  .dk-top .dk-ib{padding:6px 11px!important}}
+@media (max-width:480px){.dk-top .dk-pct{display:none}}
+@media (hover:none) and (pointer:coarse){.dk-top .dk-float{display:none}.dk-top button{min-height:38px}}
 ${INK_CSS}`;
 const DUR = { fade: 500, pop: 600, zoom: 500, fly: 650, bounce: 900, spin: 700, wipe: 600, wheel: 700, float: 800, appear: 1 };
 /* ⚠️ স্লাইডের আরবি (PowerPoint-এ Traditional Arabic) ব্রাউজারে Noto Naskh Arabic দিয়ে আঁকা হয়।
@@ -304,7 +314,35 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
     return () => ro.disconnect();
   }, []);
   const avail = box || { w: size.w, h: size.h - barH - notesH };
-  const scale = deck ? Math.max(1e-6, Math.min((avail.w - 156) / deck.W, avail.h / deck.H)) : 1;   // দুই পাশে তীরের জায়গা (মাপ EMU-তে, তাই খুব ছোট সংখ্যা)
+  /* বড় তীর দুটো কোথায়: পাশে (দুই পাশে ৭৮px) নাকি স্লাইডের নিচে (৮৪px) — যেভাবে স্লাইড বড় হয়।
+     খাড়া ফোন/ট্যাবে নিচে (নইলে ফোনে স্লাইড পর্দার অর্ধেক হয়ে যেত), ল্যাপটপ ও আড়াআড়িতে পাশে।
+     মাপ EMU-তে, তাই খুব ছোট সংখ্যা। */
+  const fit = (w, h) => (deck ? Math.max(1e-6, Math.min(w / deck.W, h / deck.H)) : 1);
+  const sideScale = fit(avail.w - 156, avail.h);
+  const lowScale = fit(avail.w - 16, avail.h - 84);
+  const below = !!deck && lowScale > sideScale * 1.04;
+  const scale = below ? lowScale : sideScale;
+  const arrowD = Math.min(avail.w, avail.h) < 480 ? 56 : 64;
+  /* 📱 খাড়া ফোনে মনে করিয়ে দেওয়া — আড়াআড়ি ধরলে স্লাইড অনেক বড় হয়। এই যন্ত্রে প্রথম ৩ বার,
+     ৭ সেকেন্ড; আঙুলে বাধা দেয় না (pointer-events নেই), ফোন ঘোরালেই সরে যায়। */
+  const [turnHint, setTurnHint] = useState(() => {
+    if (!(window.innerWidth < 600 && window.innerHeight > window.innerWidth)) return false;
+    try {
+      const k = "tqa_deck_turn_hint";
+      const c = +window.localStorage.getItem(k) || 0;
+      if (c >= 3) return false;
+      window.localStorage.setItem(k, String(c + 1));
+    } catch {
+      /* প্রাইভেট মোড — তবুও দেখাই */
+    }
+    return true;
+  });
+  const slideReady = !!slide;   // ৭ সেকেন্ড গোনা শুরু স্লাইড আসার পর (ধীর নেটে খুলতেই সময় লাগে)
+  useEffect(() => {
+    if (!turnHint || !slideReady) return undefined;
+    const t = setTimeout(() => setTurnHint(false), 7000);
+    return () => clearTimeout(t);
+  }, [turnHint, slideReady]);
 
   // which items are hidden/animating at this step
   const state = useMemo(() => {
@@ -320,41 +358,54 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
     return st;
   }, [slide, step]);
 
+  // iPhone-এর Safari-তে পুরো-পর্দা (Fullscreen API) নেই — সেখানে বোতামটাই দেখানো হয় না
+  const fsOk = typeof document !== "undefined" && !!document.fullscreenEnabled;
   const btn = { background: "rgba(255,255,255,.12)", color: "#fff", border: "1px solid rgba(255,255,255,.25)", borderRadius: 999, padding: "6px 14px", cursor: "pointer", font: "inherit", fontSize: 14 };
   return (
     <div ref={wrap} onContextMenu={(e) => e.preventDefault()} style={{ position: "fixed", inset: 0, zoom: unzoom, background: "#0d1f16", zIndex: 2000, display: "flex", flexDirection: "column", userSelect: "none" }}>
       {/* ফোনে বোতাম না ধরলে সারিটা পাশে টেনে সরানো যায় */}
-      <div className="dk-bar" style={{ height: barH, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", color: "#fff" }}>
+      <div className="dk-bar dk-top" style={{ display: "flex", alignItems: "center", gap: 8, color: "#fff" }}>
         <b style={{ flex: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{title}</b>
         {extra}
         {deck && <span style={{ opacity: 0.8, fontSize: 14 }}>{n - from + 1} / {to - from}</span>}
-        <button style={btn} onClick={prev}>‹</button>
-        <button style={btn} onClick={next}>›</button>
+        <button className="dk-nav" aria-label="Previous" style={btn} onClick={prev}>‹</button>
+        <button className="dk-nav" aria-label="Next" style={btn} onClick={next}>›</button>
         <span role="group" aria-label="Text size" style={{ display: "inline-flex", alignItems: "center", border: "1px solid rgba(255,255,255,.25)", borderRadius: 999, overflow: "hidden" }}>
           <button title="Smaller text  ( − )" aria-label="Smaller text" disabled={tz <= 0.6} onClick={() => setTz((v) => v - 0.1)}
             style={{ ...btn, border: "none", borderRadius: 0, padding: "6px 11px", opacity: tz <= 0.6 ? 0.4 : 1, fontWeight: 700 }}>A−</button>
-          <button title="Back to the normal size" aria-label="Normal text size" onClick={() => setTz(1)}
+          <button className="dk-pct" title="Back to the normal size" aria-label="Normal text size" onClick={() => setTz(1)}
             style={{ ...btn, border: "none", borderRadius: 0, padding: "6px 4px", minWidth: 46, fontSize: 12.5, background: "rgba(255,255,255,.06)" }}>{Math.round(tz * 100)}%</button>
           <button title="Bigger text  ( + )" aria-label="Bigger text" disabled={tz >= 1.6} onClick={() => setTz((v) => v + 0.1)}
             style={{ ...btn, border: "none", borderRadius: 0, padding: "6px 11px", opacity: tz >= 1.6 ? 0.4 : 1, fontWeight: 700, fontSize: 16 }}>A+</button>
         </span>
-        <button style={btn} onClick={() => setNotes((v) => !v)}>{notes ? "Hide notes" : "Notes"}</button>
-        <button title="Draw on the slide — laser, torch, pen, highlighter, box, circle, arrow, focus"
+        <button className="dk-ib" title={notes ? "Hide the teacher's notes" : "Show the teacher's notes"} aria-label={notes ? "Hide notes" : "Notes"}
+          aria-pressed={notes} onClick={() => setNotes((v) => !v)}
+          style={{ ...btn, display: "inline-flex", alignItems: "center", gap: 6, ...(notes ? { background: "rgba(255,255,255,.26)" } : {}) }}>
+          <NotebookText size={16} strokeWidth={2.3} aria-hidden="true" /><span className="dk-l">{notes ? "Hide notes" : "Notes"}</span>
+        </button>
+        <button className="dk-ib" title="Draw on the slide — laser, torch, pen, highlighter, box, circle, arrow, focus" aria-label="Draw"
           aria-pressed={drawBar} onClick={() => (drawBar ? closeDraw() : setDrawBar(true))}
           style={{ ...btn, display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700,
             ...(drawBar ? { background: "#facc15", color: "#0d1f16", borderColor: "#facc15" } : {}) }}>
-          <PenLine size={16} strokeWidth={2.4} aria-hidden="true" /> Draw
+          <PenLine size={16} strokeWidth={2.4} aria-hidden="true" /><span className="dk-l">Draw</span>
         </button>
         {floating && (
-          <button title="A slide-only window that stays on top — share just this window in Zoom" onClick={openFloat}
+          <button className="dk-ib dk-float" title="A slide-only window that stays on top — share just this window in Zoom" onClick={openFloat}
+            aria-label={floatWin ? "Floating screen on" : "Floating screen"}
             style={{ ...btn, display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700,
               ...(floatWin ? { background: "#1a7a44", borderColor: "#4ade80" } : { background: "#c9962a", borderColor: "#e9c46a" }) }}>
-            <PictureInPicture2 size={16} strokeWidth={2.4} aria-hidden="true" /> {floatWin ? "Floating screen on" : "Floating screen"}
+            <PictureInPicture2 size={16} strokeWidth={2.4} aria-hidden="true" /><span className="dk-l">{floatWin ? "Floating screen on" : "Floating screen"}</span>
           </button>
         )}
-        <button style={btn} onClick={() => (document.fullscreenElement ? document.exitFullscreen() : wrap.current.requestFullscreen?.())}><Ico e="⛶" /></button>
-        {finish && <button style={btn} onClick={() => setDone(true)}><Ico e="✓" /> Topics</button>}
-        <button style={btn} onClick={onClose}><Ico e="✕" /></button>
+        {fsOk && (
+          <button title="Full screen" aria-label="Full screen" style={btn}
+            onClick={() => (document.fullscreenElement ? document.exitFullscreen() : wrap.current.requestFullscreen?.())}><Ico e="⛶" /></button>
+        )}
+        {finish && (
+          <button className="dk-ib" title="Topics" aria-label="Topics" style={{ ...btn, display: "inline-flex", alignItems: "center", gap: 6 }}
+            onClick={() => setDone(true)}><Ico e="✓" /><span className="dk-l">Topics</span></button>
+        )}
+        <button title="Close" aria-label="Close" style={btn} onClick={onClose}><Ico e="✕" /></button>
       </div>
       {drawBar && slide && <InkToolbar ink={ink} page={n} onClose={closeDraw} />}
       {floating && (floatWin || floatMsg) && (
@@ -365,14 +416,23 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
             : floatMsg}
         </div>
       )}
-      <div ref={area} onClick={next} style={{ flex: 1, minHeight: 0, display: "grid", placeItems: "center", overflow: "hidden", cursor: "pointer", position: "relative" }}>
-        {/* iPad/ফোনে আঙুল দিয়ে চালানোর বড় তীর — বামে আগের, ডানে পরের */}
-        {deck && [["‹", prev, { left: 10 }], ["›", next, { right: 10 }]].map(([t, fn, side]) => (
+      <div ref={area} onClick={next} style={{ flex: 1, minHeight: 0, display: "grid", placeItems: "center", overflow: "hidden", cursor: "pointer", position: "relative",
+        boxSizing: "border-box", paddingBottom: below ? 84 : 0 }}>
+        {/* iPad/ফোনে আঙুল দিয়ে চালানোর বড় তীর — বামে আগের, ডানে পরের; খাড়া পর্দায় স্লাইডের নিচে */}
+        {deck && [["‹", prev, { left: below ? "max(12px, calc(50% - 150px))" : 10 }], ["›", next, { right: below ? "max(12px, calc(50% - 150px))" : 10 }]].map(([t, fn, side]) => (
           <button key={t} aria-label={t === "‹" ? "Previous" : "Next"} onClick={(e) => { e.stopPropagation(); fn(); }}
-            style={{ position: "absolute", top: "50%", transform: "translateY(-50%)", ...side, zIndex: 3, width: 64, height: 64, borderRadius: "50%",
-              border: "2px solid rgba(255,255,255,.55)", background: "rgba(26,92,58,.78)", color: "#fff", fontSize: 40, lineHeight: "56px",
-              cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,.35)", touchAction: "manipulation" }}>{t}</button>
+            style={{ position: "absolute", ...(below ? { bottom: 14 } : { top: "50%", transform: "translateY(-50%)" }), ...side, zIndex: 3,
+              width: arrowD, height: arrowD, borderRadius: "50%",
+              border: "2px solid rgba(255,255,255,.55)", background: "rgba(26,92,58,.78)", color: "#fff", fontSize: arrowD * 0.62, lineHeight: `${arrowD - 8}px`,
+              padding: 0, cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,.35)", touchAction: "manipulation" }}>{t}</button>
         ))}
+        {turnHint && below && slide && (
+          <div role="status" style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 3, pointerEvents: "none",
+            display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 999, whiteSpace: "nowrap", maxWidth: "calc(100% - 24px)",
+            background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.25)", color: "#fff", fontSize: 13.5, fontWeight: 600 }}>
+            <RotateCw size={16} strokeWidth={2.4} aria-hidden="true" /> Turn your phone sideways for a bigger slide
+          </div>
+        )}
         {err && <div style={{ color: "#fff", padding: 20 }}>Could not open this file: {err}</div>}
         {!deck && !err && <div style={{ color: "#fff" }}>Opening…</div>}
         {slide && (
