@@ -9,6 +9,17 @@ export const VW = 1600; // স্লাইডের আঁকার মাপ (�
 export const INK_CSS = `
 @keyframes ink-fade{from{opacity:.95}to{opacity:0}}
 .ink-trail{animation:ink-fade 650ms linear forwards}
+.ink-bar{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.ink-bar::-webkit-scrollbar{display:none}
+.ink-bar>*{flex-shrink:0;white-space:nowrap}
+/* পর্দা যত চওড়া: ছোট ল্যাপটপে টুলের নাম লুকিয়ে শুধু আইকন (নাম title-এ থাকে),
+   ট্যাব/ফোনে কয়েক সারিতে ভাঙে (পাশে সরাতে হয় না, সব বোতাম চোখে পড়ে);
+   আঙুলের পর্দায় (ট্যাব/ফোন) বোতাম বড় */
+@media (max-width:1560px){.ink-bar .ink-t .ink-l{display:none}.ink-bar .ink-t{padding:6px 9px!important}}
+@media (max-width:1080px){.ink-bar{flex-wrap:wrap;justify-content:center;row-gap:6px}.ink-bar .ink-sep{display:none}}
+@media (max-width:560px){.ink-bar .ink-a .ink-l{display:none}}
+@media (pointer:coarse){.ink-bar .ink-t,.ink-bar .ink-s,.ink-bar .ink-a{min-height:40px;min-width:40px;justify-content:center}
+  .ink-bar .ink-c{width:30px!important;height:30px!important}}
 `;
 
 export const INK_COLORS = ["#ef4444", "#facc15", "#22c55e", "#3b82f6", "#f97316", "#ec4899", "#ffffff", "#111827"];
@@ -73,15 +84,21 @@ export function createInk() {
     tool: "off",
     size: 1, // 0, 1, 2
     colors: { laser: "#ef4444", pen: "#ef4444", hl: "#facc15", shape: "#ef4444" },
-    pages: new Map(), // স্লাইড → [আঁকা]
+    pages: new Map(), // স্লাইড/পাতা → [আঁকা]
     draft: null,
     pointer: null, // { page, x, y } — লেজার/টর্চ
     trail: [], // [{ x1, y1, x2, y2, t, id }]
     seq: 0,
-    ver: 0,
+    ver: 0, // যেকোনো বদল — টুলের সারি এটা দেখে
+    gver: 0, // সব পাতার বদল (টুল, রঙ, মাপ)
+    pver: new Map(), // এক পাতার বদল
   };
-  const emit = () => {
+  /* emit(page…) — শুধু সেই পাতার স্তর নতুন করে আঁকা হয়; emit() — সব পাতার।
+     বইয়ে ১০০ পাতা থাকলেও লেজার নাড়ালে কেবল মাউসের নিচের পাতাটা আঁকা হয়। */
+  const emit = (...pages) => {
     s.ver += 1;
+    if (pages.length) pages.forEach((p) => s.pver.set(p, (s.pver.get(p) || 0) + 1));
+    else s.gver += 1;
     subs.forEach((f) => f());
   };
   const list = (page) => {
@@ -95,7 +112,7 @@ export function createInk() {
     const keep = l.filter((a) => !hits(a, x, y, r));
     if (keep.length !== l.length) {
       s.pages.set(page, keep);
-      emit();
+      emit(page);
     }
   };
   return {
@@ -127,20 +144,40 @@ export function createInk() {
       s.size = i;
       emit();
     },
+    /* page না দিলে (বইয়ে) — যেকোনো পাতার সবশেষ আঁকাটা মোছে */
     undo(page) {
+      if (page == null) {
+        let at = null;
+        let best = -1;
+        s.pages.forEach((l, p) => {
+          const id = l.length ? l[l.length - 1].id || 0 : -1;
+          if (l.length && id > best) [at, best] = [p, id];
+        });
+        if (at == null) return;
+        page = at;
+      }
       const l = list(page);
       if (l.length) {
         l.pop();
-        emit();
+        emit(page);
       }
     },
+    // page না দিলে — সব পাতার আঁকা
     clear(page) {
+      if (page == null) {
+        if ([...s.pages.values()].some((l) => l.length)) {
+          s.pages.clear();
+          emit();
+        }
+        return;
+      }
       if (list(page).length) {
         s.pages.set(page, []);
-        emit();
+        emit(page);
       }
     },
     count(page) {
+      if (page == null) return [...s.pages.values()].reduce((n, l) => n + l.length, 0);
       return (s.pages.get(page) || []).length;
     },
     // ── আঁকার স্তরের মাউস/আঙুল — সব বদল store-এর ভেতরেই
@@ -154,7 +191,7 @@ export function createInk() {
       const c = colorOf(tool);
       if (tool === "pen" || tool === "hl") s.draft = { page, type: tool, color: c, w: WIDTH[tool][s.size], pts: [[x, y]] };
       else s.draft = { page, type: tool, color: c, w: WIDTH.shape[s.size], x1: x, y1: y, x2: x, y2: y };
-      emit();
+      emit(page);
     },
     drag(page, x, y) {
       const tool = s.tool;
@@ -165,8 +202,10 @@ export function createInk() {
           s.seq += 1;
           s.trail = [...s.trail.filter((p) => t - p.t < 700).slice(-40), { x1: last.x, y1: last.y, x2: x, y2: y, t, id: s.seq }];
         }
+        const was = s.pointer && s.pointer.page !== page ? [s.pointer.page] : [];
+        if (was.length) s.trail = [];
         s.pointer = { page, x, y };
-        emit();
+        emit(page, ...was);
         return;
       }
       const d = s.draft;
@@ -183,14 +222,15 @@ export function createInk() {
         d.x2 = x;
         d.y2 = y;
       }
-      emit();
+      emit(page);
     },
     end(page) {
       const d = s.draft;
       if (!d || d.page !== page) return;
       s.draft = null;
       if (d.type !== "eraser") {
-        const a = { ...d };
+        s.seq += 1;
+        const a = { ...d, id: s.seq };
         delete a.page;
         const tiny = a.pts ? false : Math.hypot(a.x2 - a.x1, a.y2 - a.y1) < 8;
         if (!tiny) {
@@ -199,13 +239,13 @@ export function createInk() {
           else l.push(a);
         }
       }
-      emit();
+      emit(page);
     },
     leave(page) {
       if (s.pointer && s.pointer.page === page) {
         s.pointer = null;
         s.trail = [];
-        emit();
+        emit(page);
       }
     },
   };
@@ -213,6 +253,12 @@ export function createInk() {
 
 export function useInk(ink) {
   useSyncExternalStore(ink.subscribe, () => ink.s.ver);
+  return ink.s;
+}
+
+/* একটি পাতার স্তরের জন্য — অন্য পাতার বদলে এটি নতুন করে আঁকা হয় না */
+export function useInkPage(ink, page) {
+  useSyncExternalStore(ink.subscribe, () => `${ink.s.gver}:${ink.s.pver.get(page) || 0}`);
   return ink.s;
 }
 

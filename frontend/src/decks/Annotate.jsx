@@ -14,7 +14,7 @@
    মূল জানালা ঢাকা পড়লে ব্রাউজার টাইমার/rAF থামিয়ে দেয়, ভাসমান পর্দা নয়। */
 import { useId } from "react";
 import { Trash2, Undo2 } from "lucide-react";
-import { DRAW, GROUP, INK_COLORS, INK_TOOLS, VW, WIDTH, useInk } from "./ink.js";
+import { DRAW, GROUP, INK_COLORS, INK_TOOLS, VW, WIDTH, useInk, useInkPage } from "./ink.js";
 
 /* ─────────── আঁকা ─────────── */
 const smooth = (pts) => {
@@ -63,7 +63,7 @@ function Shape({ a, vh }) {
 
 /* একটি স্লাইডের ওপরের আঁকার স্তর। প্লেয়ার ও ভাসমান পর্দা — দুটোতেই একই ink। */
 export function InkLayer({ ink, page, ratio }) {
-  const s = useInk(ink);
+  const s = useInkPage(ink, page);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const vh = Math.round(VW * ratio);
   const tool = s.tool;
@@ -148,8 +148,10 @@ export function InkLayer({ ink, page, ratio }) {
   );
 }
 
-/* প্লেয়ারের ওপরের সারির নিচে টুলের সারি */
-export function InkToolbar({ ink, page, onClose }) {
+/* প্লেয়ারের ওপরের সারির নিচে টুলের সারি।
+   বইয়ে: noun="page", page=null — Undo যেকোনো পাতার সবশেষ আঁকা, Clear পুরো বইয়ের;
+   offTip — "Click" টুলের ব্যাখ্যা (বইয়ে ক্লিকে পাতা বদলায় না, স্ক্রল হয়)। */
+export function InkToolbar({ ink, page, onClose, noun = "slide", offTip }) {
   const s = useInk(ink);
   const tool = s.tool;
   const hasColor = !!GROUP[tool];
@@ -160,23 +162,25 @@ export function InkToolbar({ ink, page, onClose }) {
     font: "inherit", fontSize: 13.5, fontWeight: 600, color: on ? "#0d1f16" : "#fff",
     background: on ? "#facc15" : "rgba(255,255,255,.1)", border: `1px solid ${on ? "#facc15" : "rgba(255,255,255,.22)"}`,
   });
-  const sep = <span style={{ width: 1, alignSelf: "stretch", margin: "6px 2px", background: "rgba(255,255,255,.18)" }} />;
+  const sep = <span className="ink-sep" style={{ width: 1, alignSelf: "stretch", margin: "6px 2px", background: "rgba(255,255,255,.18)" }} />;
   return (
-    <div className="dk-bar" role="toolbar" aria-label="Draw on the slide"
+    <div className="dk-bar ink-bar" role="toolbar" aria-label={`Draw on the ${noun}`}
       style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 12px", color: "#fff",
         background: "rgba(0,0,0,.28)", borderTop: "1px solid rgba(255,255,255,.1)" }}>
       {INK_TOOLS.map((t) => {
         const I = t.icon;
+        const tip = t.id === "off" && offTip ? offTip : t.tip.replace(/slide/g, noun);
         return (
-          <button key={t.id} title={`${t.tip}  (${t.key})`} aria-pressed={tool === t.id} onClick={() => ink.setTool(t.id)} style={b(tool === t.id)}>
-            <I size={16} strokeWidth={2.3} aria-hidden="true" /> {t.label}
+          <button key={t.id} title={`${tip}  (${t.key})`} aria-label={t.label} aria-pressed={tool === t.id}
+            onClick={() => ink.setTool(t.id)} className="ink-t" style={b(tool === t.id)}>
+            <I size={16} strokeWidth={2.3} aria-hidden="true" /> <span className="ink-l">{t.label}</span>
           </button>
         );
       })}
       {sep}
       {INK_COLORS.map((c) => (
         <button key={c} title={hasColor ? "Colour" : "Choose a pen, marker, shape or laser to pick its colour"} aria-label={`Colour ${c}`}
-          disabled={!hasColor} onClick={() => ink.setColor(c)}
+          disabled={!hasColor} onClick={() => ink.setColor(c)} className="ink-c"
           style={{ width: 24, height: 24, borderRadius: "50%", background: c, cursor: hasColor ? "pointer" : "default", padding: 0,
             opacity: hasColor ? 1 : 0.35, border: hasColor && cur === c ? "3px solid #fff" : "2px solid rgba(255,255,255,.35)",
             boxShadow: hasColor && cur === c ? "0 0 0 2px #facc15" : "none" }} />
@@ -184,18 +188,18 @@ export function InkToolbar({ ink, page, onClose }) {
       {sep}
       {[0, 1, 2].map((i) => (
         <button key={i} title={["Thin", "Medium", "Thick"][i]} aria-label={["Thin", "Medium", "Thick"][i]} aria-pressed={s.size === i}
-          onClick={() => ink.setSize(i)} style={{ ...b(s.size === i), width: 34, height: 32, padding: 0, justifyContent: "center" }}>
+          onClick={() => ink.setSize(i)} className="ink-s" style={{ ...b(s.size === i), width: 34, height: 32, padding: 0, justifyContent: "center" }}>
           <span style={{ width: [5, 9, 14][i], height: [5, 9, 14][i], borderRadius: "50%", background: s.size === i ? "#0d1f16" : "#fff" }} />
         </button>
       ))}
       {sep}
-      <button title="Undo the last drawing  (Ctrl+Z)" disabled={!n} onClick={() => ink.undo(page)} style={{ ...b(false), opacity: n ? 1 : 0.45 }}>
-        <Undo2 size={16} strokeWidth={2.3} aria-hidden="true" /> Undo
+      <button title="Undo the last drawing  (Ctrl+Z)" aria-label="Undo" disabled={!n} onClick={() => ink.undo(page)} className="ink-a" style={{ ...b(false), opacity: n ? 1 : 0.45 }}>
+        <Undo2 size={16} strokeWidth={2.3} aria-hidden="true" /> <span className="ink-l">Undo</span>
       </button>
-      <button title="Clear this slide's drawings" disabled={!n} onClick={() => ink.clear(page)} style={{ ...b(false), opacity: n ? 1 : 0.45 }}>
-        <Trash2 size={16} strokeWidth={2.3} aria-hidden="true" /> Clear
+      <button title={page == null ? `Clear every drawing in this book` : `Clear this ${noun}'s drawings`} aria-label="Clear" disabled={!n} onClick={() => ink.clear(page)} className="ink-a" style={{ ...b(false), opacity: n ? 1 : 0.45 }}>
+        <Trash2 size={16} strokeWidth={2.3} aria-hidden="true" /> <span className="ink-l">Clear</span>
       </button>
-      <button title="Hide the drawing tools — drawings stay on the slide" onClick={onClose} style={b(false)}>Done</button>
+      <button title={`Hide the drawing tools — drawings stay on the ${noun}`} onClick={onClose} className="ink-a" style={b(false)}>Done</button>
     </div>
   );
 }

@@ -5,7 +5,10 @@ import { api, login, logout, getMe, hasToken, downloadBackup, hasPendingWrites, 
 import { canPoll, onUserBack, pageHidden } from "./activity";
 // ইমোজির বদলে আসল আইকন — বিস্তারিত icons.jsx-এ
 import { Ico, withIcons, NAV_ICON } from "./icons";
-import { ALargeSmall, LogOut, ChevronRight, Play, ChevronUp, ChevronDown, ArrowLeft } from "lucide-react";
+import { ALargeSmall, LogOut, ChevronRight, Play, ChevronUp, ChevronDown, ArrowLeft, PenLine } from "lucide-react";
+// বইয়ের পাতায় আঁকাআঁকি — স্লাইডের আঁকার টুলই (decks/Annotate.jsx)
+import { InkLayer, InkToolbar } from "./decks/Annotate.jsx";
+import { createInk, INK_CSS, INK_KEYS } from "./decks/ink.js";
 // লেকচারের স্লাইড — Lesson Plan-এ টপিকে ক্লিক করলে চলে (আলাদা মেনু নেই; মালিকের নির্দেশ ২০২৬-১১-১৭)
 const PlanPlayer = lazy(() => import("./decks/PlanPlayer.jsx"));
 const SettingsView = lazy(() => import("./decks/SettingsView.jsx"));   // পরিচালকের Settings — চালু/বন্ধ
@@ -10805,14 +10808,17 @@ const PDFR_CSS = `
 .pr-toast button{border:none;border-radius:999px;background:#ffd54f;color:#4a2c10;font:inherit;font-weight:700;font-size:13px;
   padding:6px 12px;cursor:pointer}
 .pr-toast button.x{background:transparent;color:#fff;padding:6px 9px;font-size:16px}
-@media (max-width:480px){.pr-tools button{display:none}.iqra-back{padding:8px 12px;font-size:14px}.pr-toast{font-size:13px}}
+.pr-tools button.pr-draw{width:auto;padding:0 13px;gap:6px;font-size:14px;display:inline-flex;align-items:center}
+.pr-tools button.pr-draw[aria-pressed=true]{background:#ffd54f;color:#4a2c10}
+@media (max-width:480px){.pr-tools button{display:none}.iqra-back{padding:8px 12px;font-size:14px}.pr-toast{font-size:13px}
+  .pr-tools button.pr-draw{display:inline-flex;width:34px;padding:0;justify-content:center}.pr-draw .l{display:none}}
 `;
 
 /* 📄 বইয়ের পাতাগুলো অ্যাপ নিজে আঁকে (pdf.js), উপর থেকে নিচে স্ক্রল। কেবল পর্দার কাছের
    পাতাগুলো আঁকা হয়, ছবি করে রাখা হয় (JPEG) — ১০০ পাতার বইয়েও ফোন ভারী হয় না।
    কোন পাতায় আছেন সেটা saveBookProgress-এ যায়; পরের বার সেখান থেকেই খোলে।
    আনতে বা খুলতে না পারলে onFail → আগের Drive দর্শক। */
-function PdfPages({ url, link, zoom, onPage, onFail }) {
+function PdfPages({ url, link, zoom, ink, onPage, onFail }) {
   const box = useRef(null);
   const pageEls = useRef([]);
   const urls = useRef({});
@@ -11018,6 +11024,7 @@ function PdfPages({ url, link, zoom, onPage, onFail }) {
               ) : (
                 <span className="pr-num">{i + 1}</span>
               )}
+              {ink && <InkLayer ink={ink} page={i + 1} ratio={r} />}
             </div>
           ))}
         </div>
@@ -11051,13 +11058,52 @@ function BookReader({ book, emoji, onClose }) {
   const [mode, setMode] = useState(direct ? "pdf" : "frame");
   const [info, setInfo] = useState(null);
   const [zoom, setZoom] = useState(1);
+  /* ✏️ পাতার ওপর আঁকা (স্লাইডের মতোই; পরিচালকের চাওয়া) — প্রতিটি পাতার আঁকা আলাদা,
+     বই বন্ধ করলে মুছে যায়, কোথাও সেভ হয় না। আঁকার টুল বেছে নিলে আঙুলে বই স্ক্রল
+     হয় না — "Click"-এ ফিরলে আবার হয়। Esc আগে টুল বন্ধ করে, তারপর বই। */
+  const [ink] = useState(createInk);
+  const [drawBar, setDrawBar] = useState(false);
+  const closeDraw = () => {
+    setDrawBar(false);
+    ink.setTool("off");
+  };
   // খোলা হলো — তাকে বইটার রং বদলায় (পাতা জানা গেলে পরে যোগ হয়)
   useEffect(() => {
     saveBookProgress(book.link, {});
   }, []);
+  // capture-এ — useBackClose-এর Esc (বই বন্ধ) এর আগে এটা চলে
+  useEffect(() => {
+    if (mode !== "pdf") return;
+    const onKey = (e) => {
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const k = (e.key || "").toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === "z") {
+        if (ink.count(null)) {
+          e.preventDefault();
+          ink.undo(null);
+        }
+        return;
+      }
+      if (e.key === "Escape" && ink.s.tool !== "off") {
+        e.preventDefault();
+        e.stopPropagation();
+        ink.setTool("off");
+        return;
+      }
+      if (!drawBar || e.ctrlKey || e.metaKey || e.altKey) return;
+      const id = INK_KEYS[k];
+      if (id) {
+        e.preventDefault();
+        ink.setTool(id);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [ink, drawBar, mode]);
   return createPortal(
     <div className="iqra-reader" role="dialog" aria-modal="true" aria-label={title}>
-      <style>{IQRA_CSS + PDFR_CSS}</style>
+      <style>{IQRA_CSS + PDFR_CSS + INK_CSS}</style>
       <div className="iqra-reader-bar">
         <button className="iqra-back" onClick={onClose}>
           ← Back to shelves
@@ -11070,6 +11116,16 @@ function BookReader({ book, emoji, onClose }) {
             <span className="pr-count" aria-label={`Page ${info.cur} of ${info.total}`}>
               {info.cur} / {info.total}
             </span>
+            <button
+              className="pr-draw"
+              aria-pressed={drawBar}
+              aria-label="Draw on the page"
+              title="Draw, mark or highlight on the page"
+              onClick={() => (drawBar ? closeDraw() : setDrawBar(true))}
+            >
+              <PenLine size={17} strokeWidth={2.3} aria-hidden="true" />
+              <span className="l">Draw</span>
+            </button>
             <button
               aria-label="Zoom out"
               disabled={zoom <= 1}
@@ -11087,9 +11143,22 @@ function BookReader({ book, emoji, onClose }) {
           </div>
         )}
       </div>
+      {drawBar && mode === "pdf" && (
+        <InkToolbar ink={ink} page={null} onClose={closeDraw} noun="page" offTip="Normal — scroll and read the book" />
+      )}
       <div className="iqra-reader-page">
         {mode === "pdf" ? (
-          <PdfPages url={direct} link={book.link} zoom={zoom} onPage={setInfo} onFail={() => setMode("frame")} />
+          <PdfPages
+            url={direct}
+            link={book.link}
+            zoom={zoom}
+            ink={ink}
+            onPage={setInfo}
+            onFail={() => {
+              closeDraw();
+              setMode("frame");
+            }}
+          />
         ) : (
           <>
             {!loaded && (
