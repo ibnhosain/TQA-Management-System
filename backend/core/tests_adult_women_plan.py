@@ -13,6 +13,23 @@ from core.models import Course, CourseSyllabusSheet, LectureDeck, LectureTopic, 
 mig = importlib.import_module("core.migrations.0112_adult_women_plan_and_classes_1_to_5")
 
 
+def _batch_links():
+    """0116 আর সব "adult_women_classes_*" ব্যাচ-migration-এর LINKS — নতুন ব্যাচ যোগ হলে নিজে থেকেই ধরে।"""
+    import glob
+    import os
+    names = ["0116_adult_women_deck_drive_links"] + sorted(
+        os.path.basename(f)[:-3] for f in glob.glob(os.path.join(os.path.dirname(mig.__file__), "0*_adult_women_classes_*.py")))
+    out = []
+    for n in names:
+        out += importlib.import_module(f"core.migrations.{n}").LINKS
+    return out
+
+
+LINKS = _batch_links()
+TOTAL = len(LINKS)                       # মোট স্লাইড (ক্লাস × ২ ভাষা × উস্তাদ/ছাত্রী)
+LAST = max(n for n, _a, _l, _f in LINKS)  # শেষ যে ক্লাসের স্লাইড আছে
+
+
 def _women():
     return Course.objects.get(name="Adult Quran Course (Women)")
 
@@ -41,7 +58,7 @@ class WomenPlan(TestCase):
         mig.forwards(django_apps, None)
         self.assertEqual(LessonSection.objects.filter(course=c, is_trial=False).count(), 108)
         self.assertEqual(LectureTopic.objects.filter(section__course=c).count(), 108 * 4 - 1)
-        self.assertEqual(LectureDeck.objects.filter(course=c).count(), 100)
+        self.assertEqual(LectureDeck.objects.filter(course=c).count(), TOTAL)
 
     def test_other_courses_get_nothing(self):
         for c in Course.objects.exclude(name="Adult Quran Course (Women)").filter(name__icontains="adult"):
@@ -51,10 +68,10 @@ class WomenPlan(TestCase):
 
 class WomenSlides(TestCase):
 
-    def test_classes_1_to_25_in_bangla_and_english_for_teacher_and_student(self):
+    def test_every_class_in_bangla_and_english_for_teacher_and_student(self):
         c = _women()
         got = set(LectureDeck.objects.filter(course=c).values_list("no", "audience", "lang"))
-        want = {(n, a, l) for n in range(1, 26) for a in ("teacher", "student") for l in ("bn", "en")}
+        want = {(n, a, l) for n in range(1, LAST + 1) for a in ("teacher", "student") for l in ("bn", "en")}
         self.assertEqual(got, want)
 
     def test_teacher_slides_keep_their_animations(self):
@@ -161,7 +178,7 @@ class BiggerPortions(TestCase):
         mig114.forwards(django_apps, None)
         mig114.forwards(django_apps, None)
         self.assertEqual(LectureTopic.objects.filter(section__course=c).count(), 108 * 4)
-        self.assertEqual(LectureDeck.objects.filter(course=c).count(), 100)
+        self.assertEqual(LectureDeck.objects.filter(course=c).count(), TOTAL)
 
 
 mig116 = importlib.import_module("core.migrations.0116_adult_women_deck_drive_links")
@@ -174,18 +191,18 @@ class DeckDriveLinks(TestCase):
 
     def test_every_deck_has_its_own_drive_link(self):
         decks = LectureDeck.objects.filter(course=_women())
-        self.assertEqual(decks.count(), 100)
+        self.assertEqual(decks.count(), TOTAL)
         links = [d.link for d in decks]
         self.assertTrue(all(l.startswith("https://drive.google.com/file/d/") for l in links))
-        self.assertEqual(len(set(links)), 100)
-        want = {(n, a, l): f for n, a, l, f in mig116.LINKS + mig117.LINKS + mig118.LINKS}
+        self.assertEqual(len(set(links)), TOTAL)
+        want = {(n, a, l): f for n, a, l, f in LINKS}
         for d in decks:
             self.assertIn(want[(d.no, d.audience, d.lang)], d.link)
 
     def test_reseeding_slides_keeps_the_link(self):
         c = _women()
         mig.forwards(django_apps, None)
-        self.assertEqual(LectureDeck.objects.filter(course=c).exclude(link="").count(), 100)
+        self.assertEqual(LectureDeck.objects.filter(course=c).exclude(link="").count(), TOTAL)
 
     def test_the_link_comes_with_find_and_list(self):
         t = _mk("tl", "teacher")
@@ -229,7 +246,7 @@ class Classes6To15(TestCase):
     def test_running_again_changes_nothing(self):
         mig117.forwards(django_apps, None)
         mig117.forwards(django_apps, None)
-        self.assertEqual(LectureDeck.objects.filter(course=_women()).count(), 100)
+        self.assertEqual(LectureDeck.objects.filter(course=_women()).count(), TOTAL)
 
     def test_class_15_opens_for_the_teacher_in_both_languages(self):
         t = _mk("t15", "teacher")
@@ -255,8 +272,31 @@ class Classes16To25(TestCase):
 
     def test_running_again_changes_nothing_and_keeps_earlier_classes(self):
         c = _women()
-        before = dict(LectureDeck.objects.filter(course=c, no__lte=15).values_list("id", "link"))
+        before = dict(LectureDeck.objects.filter(course=c).exclude(no__range=(16, 25)).values_list("id", "link"))
         mig118.forwards(django_apps, None)
         mig118.forwards(django_apps, None)
-        self.assertEqual(LectureDeck.objects.filter(course=c).count(), 100)
-        self.assertEqual(dict(LectureDeck.objects.filter(course=c, no__lte=15).values_list("id", "link")), before)
+        self.assertEqual(LectureDeck.objects.filter(course=c).count(), TOTAL)
+        self.assertEqual(dict(LectureDeck.objects.filter(course=c).exclude(no__range=(16, 25)).values_list("id", "link")), before)
+
+
+class EveryBatch(TestCase):
+    """প্রতিটি ব্যাচ-migration (0117, 0118, 0119 …): নিজের ১০টি ক্লাসের ৪০টি স্লাইড, সবগুলোর Drive লিংক,
+    আবার চালালে কিছু দ্বিগুণ হয় না, অন্য ক্লাসের স্লাইড বা লিংক বদলায় না।"""
+
+    def test_each_batch(self):
+        import glob
+        import os
+        c = _women()
+        files = sorted(glob.glob(os.path.join(os.path.dirname(mig.__file__), "0*_adult_women_classes_*.py")))
+        self.assertGreaterEqual(len(files), 3)
+        for f in files:
+            m = importlib.import_module(f"core.migrations.{os.path.basename(f)[:-3]}")
+            a, b = min(m.NOS), max(m.NOS)
+            with self.subTest(batch=f"{a}-{b}"):
+                mine = LectureDeck.objects.filter(course=c, no__range=(a, b))
+                self.assertEqual(mine.count(), len(m.NOS) * 4)
+                self.assertEqual(mine.exclude(link="").count(), len(m.NOS) * 4)
+                others = dict(LectureDeck.objects.filter(course=c).exclude(no__range=(a, b)).values_list("id", "link"))
+                m.forwards(django_apps, None)
+                self.assertEqual(LectureDeck.objects.filter(course=c).count(), TOTAL)
+                self.assertEqual(dict(LectureDeck.objects.filter(course=c).exclude(no__range=(a, b)).values_list("id", "link")), others)
