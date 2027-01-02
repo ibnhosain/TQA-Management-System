@@ -8,6 +8,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from . import views
 from . import deck_views
+from . import missed_views
 from . import app_settings_views
 from .auth import FlexTokenObtainPairView
 from . import cron
@@ -45,6 +46,7 @@ router.register("lesson-sections", views.LessonSectionViewSet, basename="lesson-
 router.register("push-subscriptions", views.PushSubscriptionViewSet, basename="push-subscriptions")
 router.register("amal-items", views.DailyAmalItemViewSet, basename="amal-items")
 router.register("decks", deck_views.LectureDeckViewSet, basename="decks")  # লেকচারের .pptx স্লাইড
+router.register("missed-classes", missed_views.MissedClassViewSet, basename="missed-classes")  # মিস হওয়া ক্লাস ও মেকআপ
 
 def _version(request):
     """সার্ভারে কোন মাইগ্রেশন পর্যন্ত চলেছে — নির্ণয়ের জন্য।

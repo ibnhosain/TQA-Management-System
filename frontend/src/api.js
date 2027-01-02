@@ -260,6 +260,20 @@ export const api = {
   openRejoin: (id) => request(`/classes/${id}/open_rejoin/`, { method: "POST" }), // উস্তাদ রিজয়েন চাপলে — শিক্ষার্থীর কাছেও ২য় লিংক খোলে
   deleteClass: (id) => request(`/classes/${id}/`, { method: "DELETE" }),
 
+  // মিস হওয়া ক্লাস ও মেকআপ — তালিকা খুললে হিসাবটা নতুন করে মেলানো হয়
+  missedClasses: ({ student, status } = {}) => {
+    const q = new URLSearchParams();
+    if (student) q.set("student", student);
+    if (status) q.set("status", status);
+    const s = q.toString();
+    return request(`/missed-classes/${s ? `?${s}` : ""}`);
+  },
+  missedSummary: () => request("/missed-classes/summary/"),
+  upcomingMakeups: () => request("/missed-classes/upcoming/"),  // রুটিনের পাতা — শুধু পড়ে
+  scheduleMakeups: (items) => request("/missed-classes/schedule_many/", { method: "POST", body: { items } }),
+  setMissedStatus: (id, status, note) =>
+    request(`/missed-classes/${id}/set_status/`, { method: "POST", body: note != null ? { status, note } : { status } }),
+
   // হাজিরা রিপোর্ট (মাসভিত্তিক) — উস্তাদ নিজের, শিক্ষার্থী নিজের, পরিচালক সবার + এডিট/মোছা
   attendanceReport: (month) => request(month ? `/attendance/?month=${encodeURIComponent(month)}` : "/attendance/"),
   updateAttendance: (id, d) => request(`/attendance/${id}/`, { method: "PATCH", body: d }),

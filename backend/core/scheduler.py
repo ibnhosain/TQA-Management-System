@@ -85,12 +85,15 @@ def run_job(name, key, fn, trigger):
 
 
 def daily_work():
+    from .missed import sync_missed_classes
     from .tasks import (auto_postpone_missed_classes, cleanup_old_classes,
                         generate_routine_sessions)
     try:
         return {
             "created": generate_routine_sessions(),
             "auto_postponed": auto_postpone_missed_classes(),
+            # ⚠️ পুরনো ক্লাস মোছার আগে — নইলে ৬০ দিন পেরোনো মিস আর ধরা পড়ত না
+            "missed": sync_missed_classes(),
             "deleted_old_classes": cleanup_old_classes(),
         }
     finally:

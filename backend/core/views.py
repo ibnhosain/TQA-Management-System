@@ -1268,6 +1268,14 @@ class ClassSessionViewSet(viewsets.ModelViewSet):
             obj.teacher_finished = False
             obj.save(update_fields=["teacher_finished"])
 
+    def perform_destroy(self, instance):
+        # কর্তৃপক্ষ হাতে ক্লাস মুছলে (ভুলে তৈরি, বা বাতিল) সেটির মিস আর গোনা হয় না —
+        # কেবল যেগুলোর মেকআপ এখনো ঠিক হয়নি। (৬০ দিন পরের স্বয়ংক্রিয় মোছা এই
+        # পথে আসে না, তাই তখন মিসের হিসাব অক্ষত থাকে।)
+        from .models import MissedClass
+        MissedClass.objects.filter(session=instance, status="pending", makeup__isnull=True).delete()
+        instance.delete()
+
     @action(detail=False, permission_classes=[IsAuthenticated])
     def today(self, request):  # লাইভ পপআপ + "আজকের ক্লাস"
         # date.today() সার্ভারের (UTC) তারিখ দেয়, বাংলাদেশ সময়ের নয় — মধ্যরাত থেকে

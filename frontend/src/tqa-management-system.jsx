@@ -5285,6 +5285,522 @@ function PostponedClassesView({ user }) {
   );
 }
 
+/* ═══════════════ মিস হওয়া ক্লাস ও মেকআপ ═══════════════
+   পরিচালকের চাওয়া: কোন শিক্ষার্থীর কয়টা ক্লাস মিস হয়েছে, আর প্রতিটির
+   মেকআপ কবে। হিসাব সার্ভারে (core/missed.py) — এখানে দেখানো আর তারিখ বসানো।
+   মেকআপ নিজেই একটি সাধারণ ক্লাস (kind "makeup") — তাই "Classes & Zoom Join",
+   রুটিনের পাতা, উস্তাদ ও শিক্ষার্থীর পোর্টাল সব জায়গায় নিজে থেকেই আসে।
+   ⚠️ তারিখ-সময় বসানো হয় বাংলাদেশ সময়ে (ক্লাস ও রুটিনের মতোই); দেখানো হয়
+   দর্শকের নিজের বলয়ে। */
+const MISS_STATUS = {
+  pending: { label: "Make-up needed", color: C.red, bg: C.redBg },
+  scheduled: { label: "Make-up set", color: C.blue, bg: C.blueBg },
+  done: { label: "Made up", color: C.green, bg: C.greenBg },
+  waived: { label: "No make-up needed", color: C.muted, bg: C.cream },
+};
+const MISS_GAPS = [
+  { v: 1, label: "One a day" },
+  { v: 2, label: "Every 2 days" },
+  { v: 7, label: "One a week" },
+];
+const hhmm = (t) => String(t || "").slice(0, 5);
+
+function MissedClassesView({ user }) {
+  const canEdit = isAdm(user);
+  const isStudent = user.role === "student";
+  const zone = zoneOf(user);
+  const [summary, setSummary] = useState(null);
+  const [sel, setSel] = useState(isStudent ? user.id : null);
+  const [rows, setRows] = useState(null);
+  const [q, setQ] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [draft, setDraft] = useState({}); // { [id]: { date, time } } — বাংলাদেশ সময়
+  const [zoom, setZoom] = useState("");
+  const [fill, setFill] = useState({ date: "", time: "", gap: 1 });
+  const [busy, setBusy] = useState(false);
+  const errText = (e) => e?.data?.error || e?.message || "Please try again";
+
+  const loadSummary = async () => {
+    try {
+      setSummary(await api.missedSummary());
+    } catch (e) {
+      setSummary([]);
+      notice(errText(e));
+    }
+  };
+  const loadRows = async (sid) => {
+    try {
+      setRows(await api.missedClasses({ student: sid }));
+    } catch (e) {
+      setRows([]);
+      notice(errText(e));
+    }
+  };
+  useEffect(() => {
+    if (!isStudent) loadSummary();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+  useEffect(() => {
+    if (!sel) return;
+    setRows(null);
+    setDraft({});
+    setFill({ date: "", time: "", gap: 1 });
+    loadRows(sel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel]);
+
+  // দর্শকের বলয়ে "Mon, 5 Jan · 7:30 PM"
+  const when = (d, t) => {
+    if (!d) return "—";
+    const lc = toZoneFullDateTime(d, hhmm(t) || "00:00", zone);
+    const tm = fmt12(lc.time);
+    return `${shortDay(lc.date)}${t ? ` · ${tm.t} ${tm.ap}` : ""}`;
+  };
+  const zoneNote = zone !== "Asia/Dhaka" ? ` (${zoneCity(zone)} time)` : "";
+  const bdToday = bdNowPlus().date;
+
+  /* ─────────── একজন শিক্ষার্থীর তালিকা ─────────── */
+  const list = rows || [];
+  const byDateAsc = (a, b) => (a.class_date + hhmm(a.class_time)).localeCompare(b.class_date + hhmm(b.class_time));
+  const pending = list.filter((m) => m.status === "pending").sort(byDateAsc);
+  const scheduled = list
+    .filter((m) => m.status === "scheduled")
+    .sort((a, b) => (a.makeup_date + hhmm(a.makeup_time)).localeCompare(b.makeup_date + hhmm(b.makeup_time)));
+  const closed = list.filter((m) => m.status === "done" || m.status === "waived").sort((a, b) => -byDateAsc(a, b));
+
+  const shown = (m) => {
+    const d = draft[m.id] || {};
+    if (m.status === "scheduled")
+      return { date: d.date ?? m.makeup_date ?? "", time: d.time ?? hhmm(m.makeup_time) };
+    return { date: d.date ?? "", time: d.time ?? hhmm(m.class_time) };
+  };
+  const changed = [...pending, ...scheduled].filter((m) => {
+    const v = shown(m);
+    if (!v.date || !v.time) return false;
+    return m.status === "pending" || v.date !== m.makeup_date || v.time !== hhmm(m.makeup_time);
+  });
+  const setOne = (id, k, v) => setDraft((x) => ({ ...x, [id]: { ...x[id], [k]: v } }));
+
+  const quickFill = () => {
+    if (!fill.date || !fill.time) return notice("Choose the first date and a time.");
+    let d = fill.date;
+    const next = { ...draft };
+    pending.forEach((m) => {
+      if (next[m.id]?.date) return;
+      next[m.id] = { date: d, time: fill.time };
+      d = shiftISO(d, Number(fill.gap) || 1);
+    });
+    setDraft(next);
+  };
+
+  const save = async () => {
+    if (!changed.length) return;
+    setBusy(true);
+    try {
+      const link = zoom.trim();
+      await api.scheduleMakeups(
+        changed.map((m) => {
+          const v = shown(m);
+          return { id: m.id, date: v.date, time: v.time, ...(link ? { zoom_link: link } : {}) };
+        }),
+      );
+      notice(
+        `✔ ${changed.length} make-up ${changed.length === 1 ? "class" : "classes"} set — now in "Classes & Zoom Join" and the routine for the student and the teacher.`,
+      );
+      setDraft({});
+      await loadRows(sel);
+      if (!isStudent) loadSummary();
+    } catch (e) {
+      notice("Not saved — " + errText(e));
+    }
+    setBusy(false);
+  };
+
+  const setStatus = (m, status, ask) => {
+    const run = async () => {
+      setBusy(true);
+      try {
+        await api.setMissedStatus(m.id, status);
+        setDraft((x) => {
+          const y = { ...x };
+          delete y[m.id];
+          return y;
+        });
+        await loadRows(sel);
+        if (!isStudent) loadSummary();
+      } catch (e) {
+        notice("Failed — " + errText(e));
+      }
+      setBusy(false);
+    };
+    if (ask) askConfirm(ask, run);
+    else run();
+  };
+
+  const who = (summary || []).find((s) => String(s.student) === String(sel));
+  const selName = isStudent ? user.name : who?.student_name || list[0]?.student_name || "Student";
+
+  const reasonTag = (m) =>
+    m.reason === "postponed" ? (
+      <Tag color={C.red} bg={C.redBg}>⛔ Class postponed</Tag>
+    ) : (
+      <Tag color="#a16207" bg={C.amberBg}>Absent</Tag>
+    );
+
+  const rowCard = (m) => {
+    const st = MISS_STATUS[m.status] || MISS_STATUS.pending;
+    const open = m.status === "pending" || m.status === "scheduled";
+    const v = shown(m);
+    return (
+      <div
+        key={m.id}
+        style={{ ...S.card, padding: "12px 14px", borderLeft: `4px solid ${st.color}`, display: "grid", gap: 8 }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <b style={{ fontSize: 14.5 }}>{when(m.class_date, m.class_time)}</b>
+          <span style={{ fontSize: 13, color: C.muted }}>{m.course_name || "—"}</span>
+          {reasonTag(m)}
+          <span style={{ marginLeft: "auto" }}>
+            <Tag color={st.color} bg={st.bg}>{st.label}</Tag>
+          </span>
+        </div>
+        <div style={{ fontSize: 12.5, color: C.muted, display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <span>
+            <Ico e="📖" /> Lecture {m.lecture_no}
+          </span>
+          {m.teacher_name && (
+            <span>
+              <Ico e="👤" /> {m.teacher_name}
+            </span>
+          )}
+          {m.status === "scheduled" && (
+            <span style={{ color: C.blue, fontWeight: 600 }}>
+              <Ico e="🔁" /> Make-up: {when(m.makeup_date, m.makeup_time)}
+              {zoneNote}
+              {m.makeup_status === "awaiting_review" ? " · awaiting review" : ""}
+            </span>
+          )}
+          {m.status === "done" && m.makeup_date && (
+            <span style={{ color: C.green, fontWeight: 600 }}>
+              <Ico e="✅" /> Made up on {when(m.makeup_date, m.makeup_time)}
+            </span>
+          )}
+          {m.status === "pending" && m.missed_makeup_date && (
+            <span style={{ color: C.red, fontWeight: 600 }}>
+              <Ico e="⚠" /> The make-up on {when(m.missed_makeup_date)} was missed too
+            </span>
+          )}
+          {m.note && <span>· {m.note}</span>}
+        </div>
+        {canEdit && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {open && (
+              <>
+                <input
+                  type="date"
+                  aria-label="Make-up date"
+                  min={bdToday}
+                  value={v.date}
+                  onChange={(e) => setOne(m.id, "date", e.target.value)}
+                  style={{ ...S.input, width: 160, padding: "7px 9px" }}
+                />
+                <input
+                  type="time"
+                  aria-label="Make-up time (Bangladesh)"
+                  value={v.time}
+                  onChange={(e) => setOne(m.id, "time", e.target.value)}
+                  style={{ ...S.input, width: 120, padding: "7px 9px" }}
+                />
+              </>
+            )}
+            <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+              {m.status === "pending" && (
+                <>
+                  <Btn sm kind="soft" disabled={busy} onClick={() => setStatus(m, "done", "Mark this class as already made up?")}>
+                    ✔ Already made up
+                  </Btn>
+                  <Btn
+                    sm
+                    kind="ghost"
+                    disabled={busy}
+                    onClick={() => setStatus(m, "waived", "No make-up needed for this class?")}
+                  >
+                    ✕ No make-up needed
+                  </Btn>
+                </>
+              )}
+              {m.status === "scheduled" && (
+                <Btn
+                  sm
+                  kind="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    setStatus(m, "pending", "Cancel this make-up class? It will be removed from the class list.")
+                  }
+                >
+                  ✕ Cancel make-up
+                </Btn>
+              )}
+              {!open && (
+                <Btn sm kind="soft" disabled={busy} onClick={() => setStatus(m, "pending")}>
+                  ↩ Reopen
+                </Btn>
+              )}
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const group = (title, items, note) =>
+    items.length > 0 && (
+      <div style={{ marginBottom: 16 }}>
+        <div
+          style={{
+            fontSize: 12,
+            fontWeight: 700,
+            color: C.muted,
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
+            margin: "0 0 8px 2px",
+          }}
+        >
+          {title} · {items.length}
+          {note && <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}> — {note}</span>}
+        </div>
+        <div style={{ display: "grid", gap: 8 }}>{items.map(rowCard)}</div>
+      </div>
+    );
+
+  if (sel) {
+    return (
+      <Section
+        title={isStudent ? "📅 My Missed Classes" : `📅 Missed Classes — ${selName}`}
+        sub={
+          isStudent
+            ? "Classes you missed, and the dates of their make-up classes. Each make-up also shows in “Classes & Zoom Join”."
+            : canEdit
+              ? "Set a date for each missed class — the make-up then shows in “Classes & Zoom Join” and the routine, for the student and the teacher"
+              : "This student’s missed classes and the dates of their make-up classes"
+        }
+        action={
+          !isStudent && (
+            <Btn kind="soft" onClick={() => setSel(null)}>
+              ← All students
+            </Btn>
+          )
+        }
+      >
+        {rows === null ? (
+          <Loader text="Loading" />
+        ) : (
+          <>
+            <div
+              className="tqa-stats"
+              style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: 16 }}
+            >
+              <Stat icon="⛔" label="Classes missed" value={list.length} accent={C.red} />
+              <Stat icon="⏳" label="Make-up needed" value={pending.length} accent={pending.length ? C.red : C.emerald} />
+              <Stat icon="🔁" label="Make-up set" value={scheduled.length} accent={C.blue} />
+              <Stat icon="✅" label="Made up" value={list.filter((m) => m.status === "done").length} accent={C.green} />
+            </div>
+            {canEdit && pending.length + scheduled.length > 0 && (
+              <div style={{ ...S.card, padding: "12px 14px", marginBottom: 16, display: "grid", gap: 10 }}>
+                <div style={{ fontSize: 12.5, color: C.emerald, background: C.greenBg, borderRadius: 10, padding: "8px 11px" }}>
+                  <Ico e="💡" /> Times are in Bangladesh time. The teacher, course, lecture and Zoom link come from the
+                  missed class. The student and the teacher get a notification; a WhatsApp message waits in the outbox.
+                </div>
+                {pending.length > 0 && (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                    <div>
+                      <label style={S.label}>Quick fill — first date</label>
+                      <input
+                        type="date"
+                        min={bdToday}
+                        value={fill.date}
+                        onChange={(e) => setFill({ ...fill, date: e.target.value })}
+                        style={{ ...S.input, width: 160, padding: "7px 9px" }}
+                      />
+                    </div>
+                    <div>
+                      <label style={S.label}>Time</label>
+                      <input
+                        type="time"
+                        value={fill.time}
+                        onChange={(e) => setFill({ ...fill, time: e.target.value })}
+                        style={{ ...S.input, width: 120, padding: "7px 9px" }}
+                      />
+                    </div>
+                    <div>
+                      <label style={S.label}>How often</label>
+                      <select
+                        value={fill.gap}
+                        onChange={(e) => setFill({ ...fill, gap: e.target.value })}
+                        style={{ ...S.input, width: 150, padding: "7px 9px" }}
+                      >
+                        {MISS_GAPS.map((g) => (
+                          <option key={g.v} value={g.v}>
+                            {g.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <Btn sm kind="soft" onClick={quickFill}>
+                      📅 Fill the dates
+                    </Btn>
+                  </div>
+                )}
+                <div>
+                  <label style={S.label}>Zoom link — optional (otherwise the missed class’s own link)</label>
+                  <input
+                    value={zoom}
+                    onChange={(e) => setZoom(e.target.value)}
+                    placeholder="https://zoom.us/j/…"
+                    style={{ ...S.input, padding: "8px 10px" }}
+                  />
+                </div>
+              </div>
+            )}
+            {list.length === 0 ? (
+              <EmptyState icon="✅" title="No missed classes" text="Alhamdulillah — every class was attended." />
+            ) : (
+              <>
+                {group("Make-up needed", pending, canEdit ? "oldest first" : "")}
+                {group("Make-up set", scheduled, "in date order")}
+                {group("Closed", closed)}
+              </>
+            )}
+            {canEdit && pending.length + scheduled.length > 0 && (
+              <div
+                style={{
+                  position: "sticky",
+                  bottom: 10,
+                  ...S.card,
+                  padding: "10px 14px",
+                  display: "flex",
+                  gap: 10,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: 13, color: C.muted, flex: 1, minWidth: 160 }}>
+                  {changed.length
+                    ? `${changed.length} make-up ${changed.length === 1 ? "date" : "dates"} ready to save`
+                    : pending.length
+                      ? "Pick a date and time for each missed class"
+                      : "All make-up dates are set — change one above to move it"}
+                </span>
+                <Btn onClick={save} disabled={busy || !changed.length} style={{ opacity: busy || !changed.length ? 0.6 : 1 }}>
+                  {busy ? "⏳ Saving…" : "💾 Save make-up dates"}
+                </Btn>
+              </div>
+            )}
+          </>
+        )}
+      </Section>
+    );
+  }
+
+  /* ─────────── সব শিক্ষার্থী ─────────── */
+  const all = summary || [];
+  const openOf = (s) => s.pending + s.scheduled;
+  const needle = q.trim().toLowerCase();
+  const visible = all.filter(
+    (s) =>
+      (showAll || openOf(s) > 0) &&
+      (!needle ||
+        (s.student_name || "").toLowerCase().includes(needle) ||
+        (s.student_code || "").toLowerCase().includes(needle) ||
+        s.courses.some((c) => c.toLowerCase().includes(needle))),
+  );
+  const sum = (k) => all.reduce((n, s) => n + (s[k] || 0), 0);
+  return (
+    <Section
+      title="📅 Missed Classes"
+      sub="Which student missed which class — open a student to set the dates of their make-up classes"
+    >
+      {summary === null ? (
+        <Loader text="Loading" />
+      ) : (
+        <>
+          <div
+            className="tqa-stats"
+            style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginBottom: 16 }}
+          >
+            <Stat icon="👥" label="Students with a missed class" value={all.filter((s) => openOf(s) > 0).length} accent={C.red} />
+            <Stat icon="⏳" label="Make-up needed" value={sum("pending")} accent={sum("pending") ? C.red : C.emerald} />
+            <Stat icon="🔁" label="Make-up set" value={sum("scheduled")} accent={C.blue} />
+            <Stat icon="✅" label="Made up" value={sum("done")} accent={C.green} />
+          </div>
+          <div
+            style={{ ...S.card, padding: "10px 14px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 16 }}
+          >
+            <Ico e="🔍" style={{ color: C.muted }} />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search by name, ID or course"
+              style={{ ...S.input, padding: "8px 10px", flex: 1, minWidth: 180, width: "auto" }}
+            />
+            <label style={{ fontSize: 13, color: C.muted, display: "inline-flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+              <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+              Also show students with nothing left
+            </label>
+          </div>
+          {visible.length === 0 ? (
+            <EmptyState
+              icon="✅"
+              title={needle ? "No student found" : "No missed classes waiting"}
+              text={needle ? "Try another name." : "Alhamdulillah — no student is waiting for a make-up class."}
+            />
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>
+              {visible.map((s) => (
+                <button
+                  key={s.student}
+                  onClick={() => setSel(s.student)}
+                  className="pp-card"
+                  style={{
+                    ...S.card,
+                    padding: "12px 14px",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    fontFamily: "inherit",
+                    borderLeft: `4px solid ${s.pending ? C.red : s.scheduled ? C.blue : C.green}`,
+                    display: "grid",
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                    <b style={{ fontSize: 15, color: C.text }}>{s.student_name}</b>
+                    {s.student_code && <span style={{ fontSize: 11.5, color: C.muted }}>{s.student_code}</span>}
+                    <ChevronRight size={16} aria-hidden="true" style={{ marginLeft: "auto", color: "#9aa8a0" }} />
+                  </div>
+                  {s.courses.length > 0 && (
+                    <div style={{ fontSize: 12, color: C.muted }}>{s.courses.join(" · ")}</div>
+                  )}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {s.pending > 0 && <Tag color={C.red} bg={C.redBg}>{s.pending} make-up needed</Tag>}
+                    {s.scheduled > 0 && <Tag color={C.blue} bg={C.blueBg}>{s.scheduled} set</Tag>}
+                    {s.done > 0 && <Tag color={C.green} bg={C.greenBg}>{s.done} made up</Tag>}
+                    {s.waived > 0 && <Tag color={C.muted} bg={C.cream}>{s.waived} not needed</Tag>}
+                  </div>
+                  {s.next_makeup && (
+                    <div style={{ fontSize: 12, color: C.blue, fontWeight: 600 }}>
+                      <Ico e="🔁" /> Next make-up: {shortDay(s.next_makeup)}
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
 /* ═══════════════ লেকচার প্ল্যান — টিক/ক্রস (ফিচার ৩) ═══════════════ */
 /* ═══════════════ লেখা সাজানোর ছোট এডিটর ═══════════════
    পরিচালক টগলের ভেতরে মোটা/বাঁকা/রঙ/আকার/তালিকা দিয়ে লিখতে পারেন।
@@ -8700,6 +9216,14 @@ function ProgressView({ db, setDb, courses, user }) {
     if (!sel) return;
     api.studentRemarks(sel).then(setRemarks).catch(() => setRemarks([]));
   }, [sel]);
+  // মিস-এর আসল হিসাব (Missed Classes পাতার একই) — একেবারে না-আসা ক্লাসও গোনে।
+  // না পেলে আগের মতো হাজিরার সারি থেকে।
+  const [missedRows, setMissedRows] = useState(null);
+  useEffect(() => {
+    if (!sel) return;
+    setMissedRows(null);
+    api.missedClasses({ student: sel }).then(setMissedRows).catch(() => setMissedRows(null));
+  }, [sel]);
 
   const loadData = async () => {
     try {
@@ -8770,7 +9294,10 @@ function ProgressView({ db, setDb, courses, user }) {
       )
     : db.attendance.filter((a) => String(a.userId) === selId);
   const present = att.filter((a) => (a.present ?? a.minutes >= 20)).length;
-  const missed = att.filter((a) => !(a.present ?? a.minutes >= 20)).length;
+  const missed = missedRows
+    ? missedRows.length
+    : att.filter((a) => !(a.present ?? a.minutes >= 20)).length;
+  const makeupLeft = missedRows ? missedRows.filter((m) => m.status === "pending").length : 0;
   const myFees = fees.filter((p) => String(p.studentId) === selId);
   const paid = myFees.reduce((s, p) => s + (+p.amount || 0), 0);
   const dueMonths = duesMap[selId] || db.dueMonths?.[sel] || [];
@@ -8998,10 +9525,13 @@ function ProgressView({ db, setDb, courses, user }) {
           label={T("মিসিং ক্লাস", "Classes Missed")}
           value={T(bn(missed), missed)}
           accent={C.red}
-          note={T(
-            "২০ মিনিটের কম উপস্থিতিসহ",
-            "Includes attendance under 20 minutes",
-          )}
+          note={
+            missedRows
+              ? makeupLeft
+                ? `${makeupLeft} still need a make-up`
+                : "Not joined, under 20 minutes, or postponed"
+              : "Includes attendance under 20 minutes"
+          }
         />
         <Stat
           icon="💰"
@@ -16104,6 +16634,12 @@ function RoutineView({ db, setDb, courses, user }) {
   useEffect(() => {
     loadRoutines();
   }, [user?.id]);
+  // মিস হওয়া ক্লাসের মেকআপ — সাপ্তাহিক ছকে নয় (ওগুলো নির্দিষ্ট তারিখের), ছকের
+  // ওপরে তারিখ ধরে আলাদা তালিকা। কেবল পড়ে, কোনো হিসাব চালায় না।
+  const [makeups, setMakeups] = useState([]);
+  useEffect(() => {
+    api.upcomingMakeups().then(setMakeups).catch(() => setMakeups([]));
+  }, [user?.id]);
   useEffect(() => {
     if (!canEdit) return;
     api
@@ -16354,6 +16890,43 @@ function RoutineView({ db, setDb, courses, user }) {
         .rt-ico.del:hover{background:${C.redBg};color:${C.red}}
       `}</style>
       {routinesLoading && <Loader text="Loading routine" />}
+      {makeups.length > 0 && (
+        <div style={{ ...S.card, padding: "12px 14px", marginBottom: 16, borderLeft: `4px solid ${C.blue}` }}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, color: C.blue }}>
+            <Ico e="🔁" /> Make-up classes — {makeups.length}
+            <span style={{ fontWeight: 500, color: C.muted, fontSize: 12.5 }}>
+              {" "}· for missed classes, on these dates{zone !== "Asia/Dhaka" ? ` (${zoneCity(zone)} time)` : ""}
+            </span>
+          </div>
+          <div style={{ display: "grid", gap: 6 }}>
+            {makeups.map((m) => {
+              const lc = toZoneFullDateTime(m.makeup_date, String(m.makeup_time || "").slice(0, 5), zone);
+              const tm = fmt12(lc.time);
+              return (
+                <div key={m.id} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "baseline", fontSize: 13 }}>
+                  <b style={{ minWidth: 150 }}>
+                    {shortDay(lc.date)} · {tm.t} {tm.ap}
+                  </b>
+                  <span>{m.course_name || "—"}</span>
+                  {user.role !== "student" && (
+                    <span style={{ color: C.muted }}>
+                      <Ico e="👤" /> {m.student_name}
+                    </span>
+                  )}
+                  {(m.makeup_teacher_name || m.teacher_name) && (
+                    <span style={{ color: C.muted }}>
+                      <Ico e="🧑‍🏫" /> {m.makeup_teacher_name || m.teacher_name}
+                    </span>
+                  )}
+                  <span style={{ color: C.muted, fontSize: 12 }}>
+                    (missed class of {shortDay(m.class_date)})
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {/* রুটিন লোড হওয়ার আগে সাত বারের ঘরে "— ক্লাস নেই —" দেখাত, যা ভুল ধারণা
           দিত — এখন লোড শেষ হলেই সপ্তাহের ছকটা দেখানো হয় */}
       <div className="rt-week" style={{ display: routinesLoading ? "none" : "grid" }}>
@@ -18937,6 +19510,7 @@ const WA_REASON = {
   reminder: { label: "Class reminder", color: C.gold, bg: C.amberBg },
   postpone: { label: "Class postponed", color: C.red, bg: C.redBg },
   fee: { label: "Fee reminder", color: C.blue, bg: C.blueBg },
+  makeup: { label: "Make-up class", color: C.emerald, bg: C.greenBg },
 };
 // ভর্তি/ট্রায়ালের মেসেজও reason "reminder" নিয়ে আসে — ক্লাসের রিমাইন্ডার চেনা
 // যায় template-এর ঘর দিয়ে (queue_class_reminders কেবল সেগুলোতেই বসায়)
@@ -29514,6 +30088,15 @@ const NAV = [
     roles: ["director", "admin", "teacher", "student"],
   },
   {
+    // কোন শিক্ষার্থীর কয়টা ক্লাস মিস, আর প্রতিটির মেকআপের তারিখ
+    id: "missed",
+    icon: "📅",
+    label: "Missed Classes",
+    labelEn: "Missed Classes",
+    studentLabelEn: "My Missed Classes",
+    roles: ["director", "admin", "teacher", "student"],
+  },
+  {
     id: "routine",
     icon: "📅",
     label: "Class Routine",
@@ -31517,6 +32100,7 @@ export default function App() {
             <InstantClassView courses={courses} user={user} />
           )}
           {view === "postponed" && <PostponedClassesView user={user} />}
+          {view === "missed" && <MissedClassesView user={user} />}
           {view === "routine" && <RoutineView {...props} />}
           {view === "lectures" && <LecturePlan {...props} />}
           {view === "settings" && (user.role === "director" || user.role === "admin") && (

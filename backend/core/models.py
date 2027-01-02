@@ -412,6 +412,12 @@ class ClassSession(models.Model):
     # থেকে সরে। অর্থাৎ দুটি আলাদা ধাপ — উস্তাদের শেষ করা, আর কর্তৃপক্ষের যাচাই।
     teacher_finished = models.BooleanField(default=False)
     reminder_sent = models.BooleanField(default=False)  # ৫-মিনিট WhatsApp রিমাইন্ডার (Celery টাস্ক)
+    # এই ক্লাসটি কোন মিস হওয়া ক্লাসের মেকআপ। ⚠️ মেকআপও মিস হলে নতুন তারিখ
+    # দেওয়া হয়, তখন MissedClass.makeup নতুনটিতে সরে যায় — কিন্তু এই চিহ্ন
+    # পুরনোটিতে থেকে যায়, যাতে মিস হওয়া মেকআপকে আলাদা একটি "মিস হওয়া ক্লাস"
+    # হিসেবে দ্বিতীয়বার গোনা না হয় (core/missed.py)
+    makeup_for = models.ForeignKey("MissedClass", on_delete=models.SET_NULL, null=True,
+                                   blank=True, related_name="makeup_sessions")
 
     class Meta:
         ordering = ["date", "time"]
@@ -463,6 +469,57 @@ class Attendance(models.Model):
     @property
     def present(self):    # ন্যূনতম সময়, অথবা পরিচালকের ম্যানুয়াল হাজিরা
         return self.marked_present or self.minutes >= self.MIN_PRESENT_MINUTES
+
+
+class MissedClass(models.Model):
+    """একজন শিক্ষার্থীর মিস হওয়া একটি ক্লাস, আর তার মেকআপ ক্লাস।
+
+    কেন আলাদা সারি: ClassSession ৬০ দিন পর মুছে যায়, আর Attendance-এর সারি
+    তৈরি হয় কেবল কেউ জয়েন করলে — একেবারে না-আসা শিক্ষার্থীর কোনো চিহ্নই
+    থাকত না। তাই মিস ধরা পড়লেই এখানে পাকা সারি হয় (core/missed.py), আর
+    ক্লাসের তথ্য (কোর্স, উস্তাদ, তারিখ) এখানেই লেখা থাকে।
+    """
+    REASONS = [("absent", "অনুপস্থিত"), ("postponed", "ক্লাস স্থগিত")]
+    STATUSES = [
+        ("pending", "মেকআপ বাকি"),
+        ("scheduled", "মেকআপের তারিখ ঠিক হয়েছে"),
+        ("done", "মেকআপ হয়েছে"),
+        ("waived", "মেকআপ লাগবে না"),
+    ]
+
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="missed_classes")
+    session = models.ForeignKey(ClassSession, on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="missed_records")
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, blank=True)
+    course_name = models.CharField(max_length=120, blank=True, default="")
+    teacher_id = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    teacher_name = models.CharField(max_length=120, blank=True, default="")
+    class_date = models.DateField(db_index=True)
+    class_time = models.TimeField(null=True, blank=True)
+    lecture_no = models.PositiveIntegerField(default=1)
+    reason = models.CharField(max_length=10, choices=REASONS, default="absent")
+    status = models.CharField(max_length=10, choices=STATUSES, default="pending", db_index=True)
+    # মেকআপ ক্লাসটি নিজেই একটি সাধারণ ClassSession (kind="makeup") — তাই ক্লাসের
+    # তালিকা, জুম জয়েন, হাজিরা, রিমাইন্ডার সব আগের মতোই কাজ করে
+    makeup = models.ForeignKey(ClassSession, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="makeup_of")
+    makeup_date = models.DateField(null=True, blank=True)
+    makeup_time = models.TimeField(null=True, blank=True)
+    # আগের মেকআপের তারিখ, যেটিতেও শিক্ষার্থী আসেননি (বা ক্লাসটি স্থগিত হয়েছিল)
+    missed_makeup_date = models.DateField(null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-class_date", "-class_time", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "session"],
+                condition=models.Q(session__isnull=False),
+                name="unique_missed_student_session",
+            ),
+        ]
 
 
 # ─────────────────────────── অ্যাসাইনমেন্ট ও পরীক্ষা ───────────────────────────
@@ -939,7 +996,8 @@ class PushSubscription(models.Model):
 
 class WaMessage(models.Model):
     """WhatsApp আউটবক্স — Celery টাস্ক Twilio/Meta API দিয়ে পাঠাবে"""
-    REASONS = [("reminder", "৫ মিনিট রিমাইন্ডার"), ("postpone", "ক্লাস স্থগিত"), ("fee", "ফি রিমাইন্ডার")]
+    REASONS = [("reminder", "৫ মিনিট রিমাইন্ডার"), ("postpone", "ক্লাস স্থগিত"), ("fee", "ফি রিমাইন্ডার"),
+               ("makeup", "মেকআপ ক্লাসের তারিখ")]
     STATUS = [("queued", "অপেক্ষমাণ"), ("sending", "যাচ্ছে"), ("sent", "পাঠানো হয়েছে"), ("failed", "ব্যর্থ")]
     to_name = models.CharField(max_length=120)
     student = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
