@@ -2,9 +2,11 @@
    Entrance animations and slide transitions play as in PowerPoint (fade, pop, zoom, fly, bounce, spin, wipe, wheel, float). */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { PictureInPicture2 } from "lucide-react";
+import { PenLine, PictureInPicture2 } from "lucide-react";
 import { loadPptx } from "./pptx";
 import { Ico } from "../icons";
+import { InkLayer, InkToolbar } from "./Annotate.jsx";
+import { createInk, INK_CSS, INK_KEYS } from "./ink.js";
 
 /* 🔝 ভাসমান পর্দা (Document Picture-in-Picture, Chrome/Edge) — সবসময় সবার উপরে ভাসে, ভেতরে শুধু স্লাইড।
    উস্তাদ জুমে শুধু এই পর্দাটা শেয়ার করেন → শিক্ষার্থীরা কেবল স্লাইড দেখে, উস্তাদের স্ক্রিনের আর কিছু না;
@@ -39,7 +41,7 @@ const CSS = `
 .dk-bar::-webkit-scrollbar{display:none}
 .dk-bar>*{flex-shrink:0;white-space:nowrap}
 .dk-bar>b{flex-shrink:1;min-width:0}
-`;
+${INK_CSS}`;
 const DUR = { fade: 500, pop: 600, zoom: 500, fly: 650, bounce: 900, spin: 700, wipe: 600, wheel: 700, float: 800, appear: 1 };
 /* ⚠️ স্লাইডের আরবি (PowerPoint-এ Traditional Arabic) ব্রাউজারে Noto Naskh Arabic দিয়ে আঁকা হয়।
    Windows ল্যাপটপে Traditional Arabic থাকে, কিন্তু ব্রাউজারে বড় মাপে তার হরকত (যবর, সুকুন, খাড়া যবর ٰ, নিচের ٖ)
@@ -190,6 +192,10 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
   const [notes, setNotes] = useState(false);
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const wrap = useRef(null);
+  // ✏️ আঁকাআঁকি (Annotate.jsx) — প্লেয়ার আর ভাসমান পর্দা একই আঁকা দেখায়
+  const [ink] = useState(createInk);
+  const [drawBar, setDrawBar] = useState(false);
+  const closeDraw = () => { ink.setTool("off"); setDrawBar(false); };
   // অ্যাপের "AA" লেখা-বড় পুরো পাতায় CSS zoom বসায় (<html>) — স্লাইডেও লাগত, ফলে স্লাইড স্ক্রিনের চেয়ে বড় হয়ে
   // ডান ও নিচের অংশ কেটে যেত। প্লেয়ারে উল্টো zoom দিয়ে স্লাইড সবসময় স্বাভাবিক মাপে, পুরো স্ক্রিনে ধরে।
   const [unzoom] = useState(() => 1 / (parseFloat(document.documentElement.style.zoom) || 1));
@@ -266,6 +272,13 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
   useEffect(() => {
     const k = (e, inFloat) => {
       if (done) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "")) return;
+      // ✏️ আঁকার চাবি — Ctrl+Z সবসময়; অক্ষর-চাবি কেবল আঁকার সারি খোলা থাকলে (ভুলে চাপলে যেন টুল না বদলায়)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); ink.undo(n); return; }
+      if (e.key === "Escape" && ink.s.tool !== "off") { e.preventDefault(); ink.setTool("off"); return; }
+      if (drawBar && !e.ctrlKey && !e.metaKey && !e.altKey && INK_KEYS[e.key.toLowerCase()]) {
+        e.preventDefault(); ink.setTool(INK_KEYS[e.key.toLowerCase()]); return;
+      }
       if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
       else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); prev(); }
       else if (e.key === "Escape" && !inFloat) onClose && onClose();
@@ -326,6 +339,12 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
             style={{ ...btn, border: "none", borderRadius: 0, padding: "6px 11px", opacity: tz >= 1.6 ? 0.4 : 1, fontWeight: 700, fontSize: 16 }}>A+</button>
         </span>
         <button style={btn} onClick={() => setNotes((v) => !v)}>{notes ? "Hide notes" : "Notes"}</button>
+        <button title="Draw on the slide — laser, torch, pen, highlighter, box, circle, arrow, focus"
+          aria-pressed={drawBar} onClick={() => (drawBar ? closeDraw() : setDrawBar(true))}
+          style={{ ...btn, display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700,
+            ...(drawBar ? { background: "#facc15", color: "#0d1f16", borderColor: "#facc15" } : {}) }}>
+          <PenLine size={16} strokeWidth={2.4} aria-hidden="true" /> Draw
+        </button>
         {floating && (
           <button title="A slide-only window that stays on top — share just this window in Zoom" onClick={openFloat}
             style={{ ...btn, display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700,
@@ -337,6 +356,7 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
         {finish && <button style={btn} onClick={() => setDone(true)}><Ico e="✓" /> Topics</button>}
         <button style={btn} onClick={onClose}><Ico e="✕" /></button>
       </div>
+      {drawBar && slide && <InkToolbar ink={ink} page={n} onClose={closeDraw} />}
       {floating && (floatWin || floatMsg) && (
         <div style={{ padding: "7px 14px", fontSize: 13.5, lineHeight: 1.5, color: floatWin ? "#d9f7e4" : "#ffe1a8",
           background: floatWin ? "rgba(26,122,68,.35)" : "rgba(201,150,42,.25)", borderTop: "1px solid rgba(255,255,255,.12)" }}>
@@ -355,13 +375,21 @@ export default function DeckPlayer({ buffer, title, onClose, finish, part, autoF
         ))}
         {err && <div style={{ color: "#fff", padding: 20 }}>Could not open this file: {err}</div>}
         {!deck && !err && <div style={{ color: "#fff" }}>Opening…</div>}
-        {slide && <Stage key={n} deck={deck} slide={slide} state={state} scale={scale} tz={tz} />}
+        {slide && (
+          <div style={{ position: "relative", flexShrink: 0, width: deck.W * scale, height: deck.H * scale }}>
+            <Stage key={n} deck={deck} slide={slide} state={state} scale={scale} tz={tz} />
+            <InkLayer ink={ink} page={n} ratio={deck.H / deck.W} />
+          </div>
+        )}
       </div>
       {/* ভাসমান পর্দা — শুধু স্লাইড, পর্দার মাপে পুরোটা; ক্লিক = পরের, ডান-ক্লিক = আগের */}
       {floatWin && slide && createPortal(
         <div onClick={next} onContextMenu={(e) => { e.preventDefault(); prev(); }}
           style={{ width: "100vw", height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", background: "#000", cursor: "pointer" }}>
-          <Stage key={n} deck={deck} slide={slide} state={state} shadow={false} scale={Math.min(fsz.w / deck.W, fsz.h / deck.H)} tz={tz} />
+          <div style={{ position: "relative", flexShrink: 0, width: deck.W * Math.min(fsz.w / deck.W, fsz.h / deck.H), height: deck.H * Math.min(fsz.w / deck.W, fsz.h / deck.H) }}>
+            <Stage key={n} deck={deck} slide={slide} state={state} shadow={false} scale={Math.min(fsz.w / deck.W, fsz.h / deck.H)} tz={tz} />
+            <InkLayer ink={ink} page={n} ratio={deck.H / deck.W} />
+          </div>
         </div>,
         floatWin.document.body,
       )}
